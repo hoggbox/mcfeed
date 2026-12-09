@@ -1,4 +1,4 @@
-const API = '';
+const API = 'https://mcfeed.onrender.com';
 let token = localStorage.getItem('token');
 let user = null;
 let socket = null;
@@ -111,7 +111,10 @@ $('#register-form').addEventListener('submit', async (e) => {
 
 // --- Socket ---
 function connectSocket() {
-  socket = io({ auth: { token } });
+  const socketUrl = API || window.location.origin;
+  socket = io(socketUrl, { auth: { token }, transports: ['websocket', 'polling'] });
+  socket.on('connect', () => console.log('Socket connected to', socketUrl));
+  socket.on('connect_error', (err) => console.error('Socket connect error', err.message));
   socket.on('post:new', (post) => {
     if (currentCategory && post.category !== currentCategory) return;
     const el = renderPost(post);
@@ -124,15 +127,13 @@ function connectSocket() {
     const { comment, commentCount } = payload;
     const postEl = $(`[data-post-id="${comment.post}"]`);
     if (!postEl) return;
-    // Update count always
     const toggle = postEl.querySelector('.comments-toggle');
     if (toggle) {
       toggle.dataset.count = commentCount;
-      if (toggle.closest('.post').querySelector('.comments-section').classList.contains('hidden')) {
+      if (postEl.querySelector('.comments-section').classList.contains('hidden')) {
         toggle.innerHTML = `<i class="far fa-comment"></i> ${commentCount} comments`;
       }
     }
-    // If comments are open, refresh that section
     const section = postEl.querySelector('.comments-section');
     if (section && !section.classList.contains('hidden')) {
       const sort = section.querySelector('.comments-sort select')?.value || 'newest';
@@ -313,7 +314,7 @@ $('#post-submit').addEventListener('click', async () => {
   }
 });
 
-// --- Comments (Facebook-style) ---
+// --- Comments ---
 function toggleComments(postEl, postId) {
   const section = postEl.querySelector('.comments-section');
   const toggle = postEl.querySelector('.comments-toggle');
@@ -440,35 +441,45 @@ function timeAgo(date) {
   return new Date(date).toLocaleDateString();
 }
 
-// --- Push Notifications (Capacitor / Firebase) ---
+// --- Push Notifications ---
 async function registerPush() {
-  if (!token || !window.Capacitor) return;
+  console.log('registerPush called, has token:', !!token, 'Capacitor:', !!window.Capacitor);
+  if (!token) return;
+  if (!window.Capacitor || !window.Capacitor.Plugins || !window.Capacitor.Plugins.PushNotifications) {
+    console.log('PushNotifications plugin not available');
+    return;
+  }
   try {
-    const { PushNotifications } = window.Capacitor.Plugins;
-    if (!PushNotifications) return;
+    const PushNotifications = window.Capacitor.Plugins.PushNotifications;
 
     let perm = await PushNotifications.checkPermissions();
-    if (perm.receive === 'prompt') {
+    console.log('Permission status:', perm);
+    if (perm.receive !== 'granted') {
       perm = await PushNotifications.requestPermissions();
+      console.log('Permission after request:', perm);
     }
-    if (perm.receive !== 'granted') return;
+    if (perm.receive !== 'granted') {
+      console.log('Notification permission denied');
+      return;
+    }
 
     await PushNotifications.register();
 
     PushNotifications.addListener('registration', async (tokenObj) => {
+      console.log('Got FCM token:', tokenObj.value);
       try {
         await api('/api/auth/device', {
           method: 'POST',
           body: JSON.stringify({ token: tokenObj.value })
         });
-        console.log('Device token registered for notifications');
+        console.log('Device token saved to server');
       } catch (e) {
-        console.warn('Failed to save device token', e);
+        console.error('Failed to save token', e);
       }
     });
 
     PushNotifications.addListener('registrationError', (err) => {
-      console.error('Push registration error', err);
+      console.error('Registration error', err);
     });
 
     PushNotifications.addListener('pushNotificationReceived', (notification) => {
@@ -478,13 +489,12 @@ async function registerPush() {
     PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
       const data = action.notification.data || {};
       if (data.postId) {
-        // Optional: scroll to or highlight the post
         const el = document.querySelector(`[data-post-id="${data.postId}"]`);
         if (el) el.scrollIntoView({ behavior: 'smooth' });
       }
     });
   } catch (err) {
-    console.warn('Push notifications not available', err);
+    console.error('registerPush error', err);
   }
 }
 

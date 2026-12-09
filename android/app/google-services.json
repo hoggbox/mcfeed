@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "218999010913",
+    "project_id": "milledgeville-roadblocks-cbdc9",
+    "storage_bucket": "milledgeville-roadblocks-cbdc9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:218999010913:android:1b84c47401c89ed824dc20",
+        "android_client_info": {
+          "package_name": "com.milledgevilleconnect.mcfeed"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJvGg6cQWa3azYrC40L99GQK-Dwlg-BsI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Milledgeville Connect • Traffic & Community Alerts</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="container header-inner">
+      <div class="brand">
+        <i class="fas fa-shield-alt"></i>
+        <span>MC Alerts</span>
+      </div>
+      <nav id="nav"></nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Auth view -->
+    <section id="auth-view">
+      <div class="auth-card">
+        <div class="auth-header">
+          <i class="fas fa-shield-alt logo-icon"></i>
+          <h1>Milledgeville Connect</h1>
+          <p>Real-time traffic, roadblocks, accidents, hazards & community alerts</p>
+        </div>
+        <div class="tabs">
+          <button class="tab active" data-tab="login">Sign In</button>
+          <button class="tab" data-tab="register">Create Account</button>
+        </div>
+        <form id="login-form">
+          <div class="input-group">
+            <i class="fas fa-user"></i>
+            <input type="text" name="identifier" placeholder="Email or username" required>
+          </div>
+          <div class="input-group">
+            <i class="fas fa-lock"></i>
+            <input type="password" name="password" placeholder="Password" required>
+          </div>
+          <button type="submit" class="primary-btn">Sign In</button>
+        </form>
+        <form id="register-form" class="hidden">
+          <div class="input-group">
+            <i class="fas fa-user"></i>
+            <input type="text" name="username" placeholder="Username" required>
+          </div>
+          <div class="input-group">
+            <i class="fas fa-envelope"></i>
+            <input type="email" name="email" placeholder="Email" required>
+          </div>
+          <div class="input-group">
+            <i class="fas fa-lock"></i>
+            <input type="password" name="password" placeholder="Password (min 8 characters)" required>
+          </div>
+          <button type="submit" class="primary-btn">Create Account</button>
+        </form>
+        <p id="auth-error" class="error"></p>
+      </div>
+    </section>
+
+    <!-- App view -->
+    <section id="app-view" class="hidden">
+      <div class="composer card">
+        <div class="composer-header">
+          <div class="avatar" id="user-avatar"></div>
+          <span>Report an alert or update</span>
+        </div>
+        <textarea id="post-content" placeholder="Report a roadblock, accident, hazard, or community update..." rows="3"></textarea>
+        <div class="composer-actions">
+          <div class="left">
+            <select id="post-category">
+              <option value="general">General</option>
+              <option value="roadblock">🚧 Roadblock</option>
+              <option value="traffic">🚦 Traffic</option>
+              <option value="accident">⚠️ Accident</option>
+              <option value="hazard">⚡ Hazard</option>
+            </select>
+            <input type="text" id="post-location" placeholder="📍 Location (optional)">
+            <label class="file-label">
+              <i class="fas fa-image"></i> Media
+              <input type="file" id="post-media" accept="image/*,video/*" multiple hidden>
+            </label>
+          </div>
+          <button id="post-submit" class="primary-btn">Post</button>
+        </div>
+        <div id="media-preview" class="media-preview"></div>
+      </div>
+
+      <div class="filters">
+        <button class="filter active" data-cat=""><i class="fas fa-stream"></i> All</button>
+        <button class="filter" data-cat="roadblock"><i class="fas fa-road"></i> Roadblocks</button>
+        <button class="filter" data-cat="traffic"><i class="fas fa-car"></i> Traffic</button>
+        <button class="filter" data-cat="accident"><i class="fas fa-exclamation-triangle"></i> Accidents</button>
+        <button class="filter" data-cat="hazard"><i class="fas fa-bolt"></i> Hazards</button>
+        <button class="filter" data-cat="general"><i class="fas fa-comment"></i> General</button>
+      </div>
+
+      <div id="feed"></div>
+      <button id="load-more" class="load-more hidden">Load more posts</button>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

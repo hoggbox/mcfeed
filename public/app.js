@@ -1,0 +1,492 @@
+const API = '';
+let token = localStorage.getItem('token');
+let user = null;
+let socket = null;
+let nextBefore = null;
+let currentCategory = '';
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+// --- Auth ---
+async function api(path, opts = {}) {
+  const headers = { ...opts.headers };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  const res = await fetch(API + path, { ...opts, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function showAuth(show) {
+  $('#auth-view').classList.toggle('hidden', !show);
+  $('#app-view').classList.toggle('hidden', show);
+  if (!show && user) {
+    $('#nav').innerHTML = `
+      <span style="font-weight:600">${escape(user.username)}</span>
+      <button id="logout">Log out</button>
+    `;
+    $('#user-avatar').textContent = user.username[0].toUpperCase();
+    $('#logout')?.addEventListener('click', logout);
+  } else {
+    $('#nav').innerHTML = '';
+  }
+}
+
+async function checkAuth() {
+  if (!token) return showAuth(true);
+  try {
+    const data = await api('/api/auth/me');
+    user = data.user;
+    showAuth(false);
+    connectSocket();
+    loadFeed(true);
+    registerPush();
+  } catch {
+    logout();
+  }
+}
+
+function logout() {
+  token = null;
+  user = null;
+  localStorage.removeItem('token');
+  if (socket) socket.disconnect();
+  showAuth(true);
+}
+
+$$('.tab').forEach(tab => tab.addEventListener('click', () => {
+  $$('.tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  const which = tab.dataset.tab;
+  $('#login-form').classList.toggle('hidden', which !== 'login');
+  $('#register-form').classList.toggle('hidden', which !== 'register');
+  $('#auth-error').textContent = '';
+}));
+
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const data = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: fd.get('identifier'), password: fd.get('password') })
+    });
+    token = data.token;
+    user = data.user;
+    localStorage.setItem('token', token);
+    showAuth(false);
+    connectSocket();
+    loadFeed(true);
+    registerPush();
+  } catch (err) {
+    $('#auth-error').textContent = err.message;
+  }
+});
+
+$('#register-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const data = await api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: fd.get('username'),
+        email: fd.get('email'),
+        password: fd.get('password')
+      })
+    });
+    token = data.token;
+    user = data.user;
+    localStorage.setItem('token', token);
+    showAuth(false);
+    connectSocket();
+    loadFeed(true);
+    registerPush();
+  } catch (err) {
+    $('#auth-error').textContent = err.message;
+  }
+});
+
+// --- Socket ---
+function connectSocket() {
+  socket = io({ auth: { token } });
+  socket.on('post:new', (post) => {
+    if (currentCategory && post.category !== currentCategory) return;
+    const el = renderPost(post);
+    $('#feed').prepend(el);
+  });
+  socket.on('post:update', (post) => updatePost(post));
+  socket.on('post:delete', ({ id }) => $(`[data-post-id="${id}"]`)?.remove());
+  socket.on('post:reactions', ({ id, reactions }) => updateReactions(id, reactions));
+  socket.on('comment:new', (payload) => {
+    const { comment, commentCount } = payload;
+    const postEl = $(`[data-post-id="${comment.post}"]`);
+    if (!postEl) return;
+    // Update count always
+    const toggle = postEl.querySelector('.comments-toggle');
+    if (toggle) {
+      toggle.dataset.count = commentCount;
+      if (toggle.closest('.post').querySelector('.comments-section').classList.contains('hidden')) {
+        toggle.innerHTML = `<i class="far fa-comment"></i> ${commentCount} comments`;
+      }
+    }
+    // If comments are open, refresh that section
+    const section = postEl.querySelector('.comments-section');
+    if (section && !section.classList.contains('hidden')) {
+      const sort = section.querySelector('.comments-sort select')?.value || 'newest';
+      loadComments(comment.post, section, sort);
+    }
+  });
+  socket.on('comment:update', () => refreshOpenComments());
+  socket.on('comment:delete', (payload) => {
+    const postEl = $(`[data-post-id="${payload.post}"]`);
+    if (!postEl) return;
+    const toggle = postEl.querySelector('.comments-toggle');
+    if (toggle) {
+      toggle.dataset.count = payload.commentCount;
+      if (postEl.querySelector('.comments-section').classList.contains('hidden')) {
+        toggle.innerHTML = `<i class="far fa-comment"></i> ${payload.commentCount} comments`;
+      }
+    }
+    refreshOpenComments();
+  });
+  socket.on('comment:reactions', () => refreshOpenComments());
+}
+
+function refreshOpenComments() {
+  $$('.comments-section:not(.hidden)').forEach(section => {
+    const postId = section.closest('.post').dataset.postId;
+    const sort = section.querySelector('.comments-sort select')?.value || 'newest';
+    loadComments(postId, section, sort);
+  });
+}
+
+// --- Feed ---
+async function loadFeed(reset = false) {
+  if (reset) {
+    $('#feed').innerHTML = '';
+    nextBefore = null;
+  }
+  const params = new URLSearchParams({ limit: 15 });
+  if (nextBefore) params.set('before', nextBefore);
+  if (currentCategory) params.set('category', currentCategory);
+  try {
+    const data = await api(`/api/posts?${params}`);
+    data.posts.forEach(p => $('#feed').append(renderPost(p)));
+    nextBefore = data.next;
+    $('#load-more').classList.toggle('hidden', !data.hasMore);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function canModify(authorId) {
+  return user && (user.id === authorId || user.role === 'admin');
+}
+
+function renderPost(p) {
+  const div = document.createElement('article');
+  div.className = 'post card';
+  div.dataset.postId = p.id;
+  div.dataset.category = p.category;
+  const mediaHtml = (p.media || []).map(m =>
+    m.type === 'image'
+      ? `<img src="${m.url}" alt="">`
+      : `<video src="${m.url}" controls playsinline></video>`
+  ).join('');
+  const reactions = p.reactions || { counts: {}, total: 0, mine: null };
+  const reactionBtns = ['like','love','haha','wow','sad','angry'].map(t =>
+    `<span data-type="${t}" class="${reactions.mine === t ? 'mine' : ''}">${emoji(t)} ${reactions.counts[t] || 0}</span>`
+  ).join('');
+  const deleteBtn = canModify(p.author.id) ? `<div class="post-menu"><button class="delete-post" title="Delete post"><i class="fas fa-trash"></i></button></div>` : '';
+  div.innerHTML = `
+    ${deleteBtn}
+    <div class="post-header">
+      <div class="post-author-info">
+        <div class="avatar">${(p.author.username || '?')[0].toUpperCase()}</div>
+        <div>
+          <div class="post-author">${escape(p.author.username)} ${p.author.role === 'admin' ? '<span style="color:var(--accent);font-size:0.8rem">✓</span>' : ''}</div>
+          <div class="post-meta">
+            <span class="category-badge ${p.category}">${p.category}</span>
+            ${p.location ? `<span>📍 ${escape(p.location)}</span>` : ''}
+            <span>${timeAgo(p.createdAt)}</span>
+            ${p.edited ? '<span>edited</span>' : ''}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="post-content">${escape(p.content)}</div>
+    ${mediaHtml ? `<div class="media">${mediaHtml}</div>` : ''}
+    <div class="post-actions">
+      <div class="reactions">${reactionBtns}</div>
+      <div class="comments-toggle" data-count="${p.commentCount || 0}">
+        <i class="far fa-comment"></i> ${p.commentCount || 0} comments
+      </div>
+    </div>
+    <div class="comments-section hidden"></div>
+  `;
+  div.querySelectorAll('.reactions span').forEach(s => s.addEventListener('click', () => react(p.id, s.dataset.type)));
+  div.querySelector('.comments-toggle').addEventListener('click', () => toggleComments(div, p.id));
+  div.querySelector('.delete-post')?.addEventListener('click', () => deletePost(p.id));
+  return div;
+}
+
+function emoji(t) {
+  return { like:'👍', love:'❤️', haha:'😂', wow:'😮', sad:'😢', angry:'😡' }[t] || '👍';
+}
+
+function updatePost(p) {
+  const el = $(`[data-post-id="${p.id}"]`);
+  if (el) el.replaceWith(renderPost(p));
+}
+
+function updateReactions(id, reactions) {
+  const el = $(`[data-post-id="${id}"] .reactions`);
+  if (!el) return;
+  el.querySelectorAll('span').forEach(s => {
+    const t = s.dataset.type;
+    s.innerHTML = `${emoji(t)} ${reactions.counts[t] || 0}`;
+    s.classList.toggle('mine', reactions.mine === t);
+  });
+}
+
+async function react(id, type) {
+  try {
+    await api(`/api/posts/${id}/react`, { method: 'POST', body: JSON.stringify({ type }) });
+  } catch (err) { console.error(err); }
+}
+
+async function deletePost(id) {
+  if (!confirm('Delete this post? This cannot be undone.')) return;
+  try {
+    await api(`/api/posts/${id}`, { method: 'DELETE' });
+    $(`[data-post-id="${id}"]`)?.remove();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+$$('.filter').forEach(f => f.addEventListener('click', () => {
+  $$('.filter').forEach(x => x.classList.remove('active'));
+  f.classList.add('active');
+  currentCategory = f.dataset.cat;
+  loadFeed(true);
+}));
+
+$('#load-more').addEventListener('click', () => loadFeed(false));
+
+// --- Composer ---
+const mediaInput = $('#post-media');
+const preview = $('#media-preview');
+mediaInput.addEventListener('change', () => {
+  preview.innerHTML = '';
+  [...mediaInput.files].slice(0, 4).forEach(file => {
+    const url = URL.createObjectURL(file);
+    const el = file.type.startsWith('video') ? document.createElement('video') : document.createElement('img');
+    el.src = url;
+    if (el.tagName === 'VIDEO') el.controls = true;
+    preview.append(el);
+  });
+});
+
+$('#post-submit').addEventListener('click', async () => {
+  const content = $('#post-content').value.trim();
+  const category = $('#post-category').value;
+  const location = $('#post-location').value.trim();
+  const files = mediaInput.files;
+  if (!content && !files.length) return alert('Add text or media');
+  const fd = new FormData();
+  fd.append('content', content);
+  fd.append('category', category);
+  if (location) fd.append('location', location);
+  [...files].forEach(f => fd.append('media', f));
+  try {
+    await api('/api/posts', { method: 'POST', body: fd });
+    $('#post-content').value = '';
+    $('#post-location').value = '';
+    mediaInput.value = '';
+    preview.innerHTML = '';
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+// --- Comments (Facebook-style) ---
+function toggleComments(postEl, postId) {
+  const section = postEl.querySelector('.comments-section');
+  const toggle = postEl.querySelector('.comments-toggle');
+  if (section.classList.contains('hidden')) {
+    section.classList.remove('hidden');
+    loadComments(postId, section, 'newest');
+    toggle.innerHTML = `<i class="fas fa-chevron-up"></i> Hide comments`;
+  } else {
+    section.classList.add('hidden');
+    const count = toggle.dataset.count || 0;
+    toggle.innerHTML = `<i class="far fa-comment"></i> ${count} comments`;
+  }
+}
+
+async function loadComments(postId, section, sort = 'newest') {
+  section.innerHTML = '<div style="color:var(--muted);padding:8px">Loading comments...</div>';
+  try {
+    const data = await api(`/api/posts/${postId}/comments?sort=${sort}`);
+    section.innerHTML = `
+      <div class="comments-header">
+        <span style="font-weight:600">${data.total} comments</span>
+        <div class="comments-sort">
+          <select>
+            <option value="newest" ${sort==='newest'?'selected':''}>Newest</option>
+            <option value="top" ${sort==='top'?'selected':''}>Top</option>
+            <option value="oldest" ${sort==='oldest'?'selected':''}>Oldest</option>
+          </select>
+        </div>
+      </div>
+      <div class="comments-list"></div>
+      <form class="reply-form new-comment">
+        <input type="text" placeholder="Write a comment..." required>
+        <button type="submit">Post</button>
+      </form>
+    `;
+    const list = section.querySelector('.comments-list');
+    data.comments.forEach(c => list.append(renderComment(c, postId)));
+    section.querySelector('.comments-sort select').addEventListener('change', (e) => {
+      loadComments(postId, section, e.target.value);
+    });
+    section.querySelector('.new-comment').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const content = e.target.querySelector('input').value.trim();
+      if (!content) return;
+      try {
+        await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ content }) });
+        e.target.querySelector('input').value = '';
+        loadComments(postId, section, sort);
+      } catch (err) { alert(err.message); }
+    });
+  } catch (err) {
+    section.innerHTML = `<div class="error">${err.message}</div>`;
+  }
+}
+
+function renderComment(c, postId) {
+  const wrap = document.createElement('div');
+  wrap.className = 'comment';
+  const canDel = canModify(c.author.id);
+  wrap.innerHTML = `
+    <div class="avatar" style="width:32px;height:32px;font-size:0.85rem">${(c.author.username||'?')[0].toUpperCase()}</div>
+    <div class="comment-body">
+      <div class="comment-author">${escape(c.author.username)}</div>
+      <div class="comment-content">${escape(c.content)}</div>
+      <div class="comment-meta">
+        <span>${timeAgo(c.createdAt)}</span>
+        ${canDel ? '<span class="delete-comment">Delete</span>' : ''}
+        <span class="reply-btn">Reply</span>
+      </div>
+      ${c.replies?.length ? `<div class="comment-replies"></div>` : ''}
+    </div>
+  `;
+  if (c.replies?.length) {
+    const repliesEl = wrap.querySelector('.comment-replies');
+    c.replies.forEach(r => repliesEl.append(renderComment(r, postId)));
+  }
+  wrap.querySelector('.delete-comment')?.addEventListener('click', () => deleteComment(c.id, postId));
+  wrap.querySelector('.reply-btn')?.addEventListener('click', () => {
+    const form = document.createElement('form');
+    form.className = 'reply-form';
+    form.innerHTML = `<input type="text" placeholder="Reply to ${escape(c.author.username)}..." required><button type="submit">Reply</button>`;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const content = form.querySelector('input').value.trim();
+      if (!content) return;
+      try {
+        await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ content, parent: c.id }) });
+        form.remove();
+        const section = wrap.closest('.comments-section');
+        const sort = section.querySelector('.comments-sort select')?.value || 'newest';
+        loadComments(postId, section, sort);
+      } catch (err) { alert(err.message); }
+    });
+    wrap.querySelector('.comment-body').append(form);
+    form.querySelector('input').focus();
+  });
+  return wrap;
+}
+
+async function deleteComment(id, postId) {
+  if (!confirm('Delete this comment?')) return;
+  try {
+    await api(`/api/comments/${id}`, { method: 'DELETE' });
+    const section = $(`[data-post-id="${postId}"] .comments-section`);
+    if (section && !section.classList.contains('hidden')) {
+      const sort = section.querySelector('.comments-sort select')?.value || 'newest';
+      loadComments(postId, section, sort);
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// --- Helpers ---
+function escape(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+}
+function timeAgo(date) {
+  const s = Math.floor((Date.now() - new Date(date)) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s/60) + 'm';
+  if (s < 86400) return Math.floor(s/3600) + 'h';
+  if (s < 604800) return Math.floor(s/86400) + 'd';
+  return new Date(date).toLocaleDateString();
+}
+
+// --- Push Notifications (Capacitor / Firebase) ---
+async function registerPush() {
+  if (!token || !window.Capacitor) return;
+  try {
+    const { PushNotifications } = window.Capacitor.Plugins;
+    if (!PushNotifications) return;
+
+    let perm = await PushNotifications.checkPermissions();
+    if (perm.receive === 'prompt') {
+      perm = await PushNotifications.requestPermissions();
+    }
+    if (perm.receive !== 'granted') return;
+
+    await PushNotifications.register();
+
+    PushNotifications.addListener('registration', async (tokenObj) => {
+      try {
+        await api('/api/auth/device', {
+          method: 'POST',
+          body: JSON.stringify({ token: tokenObj.value })
+        });
+        console.log('Device token registered for notifications');
+      } catch (e) {
+        console.warn('Failed to save device token', e);
+      }
+    });
+
+    PushNotifications.addListener('registrationError', (err) => {
+      console.error('Push registration error', err);
+    });
+
+    PushNotifications.addListener('pushNotificationReceived', (notification) => {
+      console.log('Notification received', notification);
+    });
+
+    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+      const data = action.notification.data || {};
+      if (data.postId) {
+        // Optional: scroll to or highlight the post
+        const el = document.querySelector(`[data-post-id="${data.postId}"]`);
+        if (el) el.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  } catch (err) {
+    console.warn('Push notifications not available', err);
+  }
+}
+
+// Start
+checkAuth();

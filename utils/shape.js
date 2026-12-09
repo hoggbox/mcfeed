@@ -1,5 +1,5 @@
 const { summarize } = require('./reactions');
-const base = () => (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+const base = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
 const mediaUrl = (id) => `${base()}/media/${id}`;
 
 function shapePost(p, userId) {
@@ -36,4 +36,4 @@ function shapeComment(c, userId) {
     createdAt: o.createdAt
   };
 }
-module.exports = { shapePost, shapeComment, mediaUrl };
+module.exports = { shapePost, shapeComment, mediaUrl, publicBase: base };

@@ -1,5 +1,6 @@
 const admin = require('firebase-admin');
 const User = require('../models/User');
+const { publicBase } = require('./shape');
 
 let initialized = false;
 
@@ -47,13 +48,12 @@ async function sendToAll(title, body, data = {}) {
     const message = {
       notification: { title, body },
       data: { ...data, click_action: 'FLUTTER_NOTIFICATION_CLICK' },
-      tokens,
-      android: data.imageUrl ? {
-        notification: {
-          imageUrl: data.imageUrl
-        }
-      } : undefined
+      tokens
     };
+    if (data.imageUrl) {
+      message.notification.imageUrl = data.imageUrl;
+      message.android = { priority: 'high', notification: { imageUrl: data.imageUrl } };
+    }
 
     const response = await admin.messaging().sendEachForMulticast(message);
 
@@ -94,11 +94,12 @@ async function notifyNewPost(post) {
   if (post.media && post.media.length && post.media[0].type === 'image' && post.media[0].url) {
     let img = post.media[0].url;
     if (img.startsWith('/')) {
-      const base = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
-      img = base + img;
+      img = publicBase() + img;
     }
     if (img.startsWith('https://')) {
       data.imageUrl = img;
+    } else {
+      console.warn('[FCM] Image skipped, URL is not absolute https. Set PUBLIC_URL. Got:', img);
     }
   }
 

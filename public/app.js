@@ -187,6 +187,8 @@ function canModify(authorId) {
   return user && (user.id === authorId || user.role === 'admin');
 }
 
+const absUrl = (u) => (u && u.startsWith('/') ? API + u : u);
+
 function renderPost(p) {
   const div = document.createElement('article');
   div.className = 'post card';
@@ -194,8 +196,8 @@ function renderPost(p) {
   div.dataset.category = p.category;
   const mediaHtml = (p.media || []).map(m =>
     m.type === 'image'
-      ? `<img src="${m.url}" alt="" class="clickable-img" data-full="${m.url}">`
-      : `<video src="${m.url}" controls playsinline></video>`
+      ? `<img src="${absUrl(m.url)}" alt="" class="clickable-img" data-full="${absUrl(m.url)}">`
+      : `<video src="${absUrl(m.url)}" controls playsinline></video>`
   ).join('');
   const reactions = p.reactions || { counts: {}, total: 0, mine: null };
   const reactionBtns = ['like','love','haha','wow','sad','angry'].map(t =>

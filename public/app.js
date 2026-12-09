@@ -137,7 +137,7 @@ function connectSocket() {
     }
     const section = postEl.querySelector('.comments-section');
     if (section && !section.classList.contains('hidden')) {
-      const sort = section.querySelector('.comments-sort select')?.value || 'newest';
+      const sort = section.dataset.sort || 'newest';
       loadComments(comment.post, section, sort);
     }
   });
@@ -160,7 +160,7 @@ function connectSocket() {
 function refreshOpenComments() {
   $$('.comments-section:not(.hidden)').forEach(section => {
     const postId = section.closest('.post').dataset.postId;
-    const sort = section.querySelector('.comments-sort select')?.value || 'newest';
+    const sort = section.dataset.sort || 'newest';
     loadComments(postId, section, sort);
   });
 }
@@ -412,10 +412,20 @@ function toggleComments(postEl, postId) {
   }
 }
 
+const collapsedThreads = new Set();   // top-level comment ids whose replies are hidden
+
+function reloadComments(postId) {
+  const section = $(`[data-post-id="${postId}"] .comments-section`);
+  if (section && !section.classList.contains('hidden')) loadComments(postId, section, section.dataset.sort || 'newest');
+}
+
 async function loadComments(postId, section, sort = 'newest') {
+  section.dataset.sort = sort;
+  const seq = (section._seq = (section._seq || 0) + 1);
   section.innerHTML = '<div style="color:var(--muted);padding:8px">Loading comments...</div>';
   try {
     const data = await api(`/api/posts/${postId}/comments?sort=${sort}`);
+    if (section._seq !== seq) return;   // a newer reload is already in flight
     section.innerHTML = `
       <div class="comments-header">
         <span style="font-weight:600">${data.total} comments</span>
@@ -445,7 +455,7 @@ async function loadComments(postId, section, sort = 'newest') {
       try {
         await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ content }) });
         e.target.querySelector('input').value = '';
-        loadComments(postId, section, sort);
+        reloadComments(postId);
       } catch (err) { alert(err.message); }
     });
   } catch (err) {
@@ -457,6 +467,9 @@ function renderComment(c, postId) {
   const wrap = document.createElement('div');
   wrap.className = 'comment';
   const canDel = canModify(c.author.id);
+  const replyCount = (c.replies && c.replies.length) || 0;
+  const collapsed = replyCount > 0 && collapsedThreads.has(c.id);
+  const repliesLabel = (hidden) => hidden ? `View ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}` : 'Hide replies';
   wrap.innerHTML = `
     <div class="avatar" style="width:32px;height:32px;font-size:0.85rem">${(c.author.username||'?')[0].toUpperCase()}</div>
     <div class="comment-body">
@@ -466,14 +479,21 @@ function renderComment(c, postId) {
         <span>${timeAgo(c.createdAt)}</span>
         ${canDel ? '<span class="delete-comment">Delete</span>' : ''}
         <span class="reply-btn">Reply</span>
+        ${replyCount ? `<span class="toggle-replies">${repliesLabel(collapsed)}</span>` : ''}
       </div>
-      ${c.replies?.length ? `<div class="comment-replies"></div>` : ''}
+      ${replyCount ? `<div class="comment-replies ${collapsed ? 'hidden' : ''}"></div>` : ''}
     </div>
   `;
   if (c.replies?.length) {
     const repliesEl = wrap.querySelector('.comment-replies');
     c.replies.forEach(r => repliesEl.append(renderComment(r, postId)));
   }
+  wrap.querySelector('.toggle-replies')?.addEventListener('click', (e) => {
+    const box = wrap.querySelector('.comment-replies');
+    const nowHidden = box.classList.toggle('hidden');
+    if (nowHidden) collapsedThreads.add(c.id); else collapsedThreads.delete(c.id);
+    e.target.textContent = repliesLabel(nowHidden);
+  });
   wrap.querySelector('.delete-comment')?.addEventListener('click', () => deleteComment(c.id, postId));
   wrap.querySelector('.reply-btn')?.addEventListener('click', () => {
     const form = document.createElement('form');
@@ -486,9 +506,9 @@ function renderComment(c, postId) {
       try {
         await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ content, parent: c.id }) });
         form.remove();
-        const section = wrap.closest('.comments-section');
-        const sort = section.querySelector('.comments-sort select')?.value || 'newest';
-        loadComments(postId, section, sort);
+        collapsedThreads.delete(c.id);            // make sure the new reply is visible
+        if (c.parent) collapsedThreads.delete(c.parent);
+        reloadComments(postId);
       } catch (err) { alert(err.message); }
     });
     wrap.querySelector('.comment-body').append(form);
@@ -501,11 +521,7 @@ async function deleteComment(id, postId) {
   if (!confirm('Delete this comment?')) return;
   try {
     await api(`/api/comments/${id}`, { method: 'DELETE' });
-    const section = $(`[data-post-id="${postId}"] .comments-section`);
-    if (section && !section.classList.contains('hidden')) {
-      const sort = section.querySelector('.comments-sort select')?.value || 'newest';
-      loadComments(postId, section, sort);
-    }
+    reloadComments(postId);
   } catch (err) {
     alert(err.message);
   }

@@ -41,8 +41,9 @@ async function checkAuth() {
     user = data.user;
     showAuth(false);
     connectSocket();
-    loadFeed(true);
+    await loadFeed(true);
     registerPush();
+    if (pendingPostId) openPostFromNotification(pendingPostId);
   } catch {
     logout();
   }
@@ -117,8 +118,8 @@ function connectSocket() {
   socket.on('connect_error', (err) => console.error('Socket connect error', err.message));
   socket.on('post:new', (post) => {
     if (currentCategory && post.category !== currentCategory) return;
-    const el = renderPost(post);
-    $('#feed').prepend(el);
+    if ($(`[data-post-id="${post.id}"]`)) return;
+    $('#feed').prepend(renderPost(post));
   });
   socket.on('post:update', (post) => updatePost(post));
   socket.on('post:delete', ({ id }) => $(`[data-post-id="${id}"]`)?.remove());
@@ -175,7 +176,7 @@ async function loadFeed(reset = false) {
   if (currentCategory) params.set('category', currentCategory);
   try {
     const data = await api(`/api/posts?${params}`);
-    data.posts.forEach(p => $('#feed').append(renderPost(p)));
+    data.posts.forEach(p => { if (!$(`[data-post-id="${p.id}"]`)) $('#feed').append(renderPost(p)); });
     nextBefore = data.next;
     $('#load-more').classList.toggle('hidden', !data.hasMore);
   } catch (err) {
@@ -282,6 +283,47 @@ $$('.filter').forEach(f => f.addEventListener('click', () => {
 }));
 
 $('#load-more').addEventListener('click', () => loadFeed(false));
+
+// --- Catch up after the app was backgrounded / open a post from a notification ---
+let pendingPostId = null;
+
+// Pull page 1 and add any posts the (suspended) socket missed, without resetting the feed.
+async function syncNewPosts() {
+  if (!token || !user) return;
+  try {
+    const params = new URLSearchParams({ limit: 15 });
+    if (currentCategory) params.set('category', currentCategory);
+    const data = await api(`/api/posts?${params}`);
+    data.posts.filter(p => !$(`[data-post-id="${p.id}"]`)).reverse()
+      .forEach(p => $('#feed').prepend(renderPost(p)));
+  } catch (err) { console.error('syncNewPosts failed', err); }
+}
+
+function resumeApp() {
+  if (!token || !user) return;
+  if (socket && !socket.connected) socket.connect();
+  syncNewPosts();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeApp(); });
+
+async function openPostFromNotification(postId) {
+  if (!postId) return;
+  if (!token || !user) { pendingPostId = postId; return; }   // cold start: wait for login check
+  pendingPostId = null;
+  try {
+    if (!$(`[data-post-id="${postId}"]`)) {
+      const { post } = await api(`/api/posts/${postId}`);
+      // A category filter could hide it, so go back to "All"
+      if (currentCategory && post.category !== currentCategory) {
+        currentCategory = '';
+        $$('.filter').forEach(x => x.classList.toggle('active', x.dataset.cat === ''));
+        await loadFeed(true);
+      }
+      if (!$(`[data-post-id="${post.id}"]`)) $('#feed').prepend(renderPost(post));
+    }
+  } catch (err) { console.error('openPostFromNotification failed', err); }
+  highlightPost(postId);
+}
 
 // --- Composer ---
 const mediaInput = $('#post-media');
@@ -483,6 +525,7 @@ function timeAgo(date) {
 }
 
 // --- Push Notifications ---
+let pushListenersAdded = false;
 async function registerPush() {
   console.log('registerPush called, has token:', !!token, 'Capacitor:', !!window.Capacitor);
   if (!token) return;
@@ -504,35 +547,38 @@ async function registerPush() {
       return;
     }
 
+    if (!pushListenersAdded) {
+      pushListenersAdded = true;
+
+      PushNotifications.addListener('registration', async (tokenObj) => {
+        console.log('Got FCM token:', tokenObj.value);
+        try {
+          await api('/api/auth/device', {
+            method: 'POST',
+            body: JSON.stringify({ token: tokenObj.value })
+          });
+          console.log('Device token saved to server');
+        } catch (e) {
+          console.error('Failed to save token', e);
+        }
+      });
+
+      PushNotifications.addListener('registrationError', (err) => {
+        console.error('Registration error', err);
+      });
+
+      PushNotifications.addListener('pushNotificationReceived', (notification) => {
+        console.log('Notification received', notification);
+        syncNewPosts();   // app is open: make sure the new post is in the feed
+      });
+
+      PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+        const data = (action.notification && action.notification.data) || {};
+        if (data.postId) openPostFromNotification(data.postId);
+      });
+    }
+
     await PushNotifications.register();
-
-    PushNotifications.addListener('registration', async (tokenObj) => {
-      console.log('Got FCM token:', tokenObj.value);
-      try {
-        await api('/api/auth/device', {
-          method: 'POST',
-          body: JSON.stringify({ token: tokenObj.value })
-        });
-        console.log('Device token saved to server');
-      } catch (e) {
-        console.error('Failed to save token', e);
-      }
-    });
-
-    PushNotifications.addListener('registrationError', (err) => {
-      console.error('Registration error', err);
-    });
-
-    PushNotifications.addListener('pushNotificationReceived', (notification) => {
-      console.log('Notification received', notification);
-    });
-
-    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
-      const data = action.notification.data || {};
-      if (data.postId) {
-        highlightPost(data.postId);
-      }
-    });
   } catch (err) {
     console.error('registerPush error', err);
   }

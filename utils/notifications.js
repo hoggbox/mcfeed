@@ -30,20 +30,28 @@ function initFirebase() {
 }
 
 async function sendToAll(title, body, data = {}) {
-  if (!initFirebase()) return;
+  if (!initFirebase()) {
+    console.log('[FCM] Firebase not initialized — skipping push');
+    return;
+  }
   try {
-    const users = await User.find({ fcmTokens: { $exists: true, $ne: [] } }).select('fcmTokens').lean();
+    const users = await User.find({ fcmTokens: { $exists: true, $ne: [] } }).select('username fcmTokens').lean();
     const tokens = [...new Set(users.flatMap(u => u.fcmTokens || []))];
-    if (!tokens.length) return;
+    if (!tokens.length) {
+      console.log('[FCM] No device tokens registered — nothing to send');
+      return;
+    }
+
+    console.log(`[FCM] Sending "${title}" to ${tokens.length} device(s)`);
 
     const message = {
       notification: { title, body },
-      data: { ...data, click_action: 'FLUTTER_NOTIFICATION_CLICK' }, // works for Capacitor too
+      data: { ...data, click_action: 'FLUTTER_NOTIFICATION_CLICK' },
       tokens
     };
 
     const response = await admin.messaging().sendEachForMulticast(message);
-    // Clean up invalid tokens
+
     const invalid = [];
     response.responses.forEach((r, i) => {
       if (!r.success && r.error && (r.error.code === 'messaging/invalid-registration-token' || r.error.code === 'messaging/registration-token-not-registered')) {
@@ -55,10 +63,11 @@ async function sendToAll(title, body, data = {}) {
         { fcmTokens: { $in: invalid } },
         { $pull: { fcmTokens: { $in: invalid } } }
       );
+      console.log(`[FCM] Removed ${invalid.length} invalid token(s)`);
     }
-    console.log(`Push sent to ${tokens.length} devices, ${response.successCount} success`);
+    console.log(`[FCM] Push complete: ${response.successCount} success, ${response.failureCount} failed`);
   } catch (err) {
-    console.error('Push notification error:', err.message);
+    console.error('[FCM] Push notification error:', err.message);
   }
 }
 

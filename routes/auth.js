@@ -66,6 +66,7 @@ router.post('/device', auth, asyncHandler(async (req, res) => {
     { _id: req.user.id },
     { $addToSet: { fcmTokens: token } }
   );
+  console.log(`[FCM] Device token registered for user ${req.user.username} (${req.user.id}): ${token.slice(0, 20)}...`);
   res.json({ ok: true });
 }));
 

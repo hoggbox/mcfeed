@@ -194,7 +194,7 @@ function renderPost(p) {
   div.dataset.category = p.category;
   const mediaHtml = (p.media || []).map(m =>
     m.type === 'image'
-      ? `<img src="${m.url}" alt="">`
+      ? `<img src="${m.url}" alt="" class="clickable-img" data-full="${m.url}">`
       : `<video src="${m.url}" controls playsinline></video>`
   ).join('');
   const reactions = p.reactions || { counts: {}, total: 0, mine: null };
@@ -231,6 +231,9 @@ function renderPost(p) {
   div.querySelectorAll('.reactions span').forEach(s => s.addEventListener('click', () => react(p.id, s.dataset.type)));
   div.querySelector('.comments-toggle').addEventListener('click', () => toggleComments(div, p.id));
   div.querySelector('.delete-post')?.addEventListener('click', () => deletePost(p.id));
+  div.querySelectorAll('.clickable-img').forEach(img => {
+    img.addEventListener('click', () => openLightbox(img.dataset.full));
+  });
   return div;
 }
 
@@ -302,7 +305,17 @@ $('#post-submit').addEventListener('click', async () => {
   fd.append('content', content);
   fd.append('category', category);
   if (location) fd.append('location', location);
-  [...files].forEach(f => fd.append('media', f));
+
+  // Compress images before upload
+  for (const f of [...files]) {
+    if (f.type.startsWith('image/')) {
+      const compressed = await compressImage(f);
+      fd.append('media', compressed, compressed.name);
+    } else {
+      fd.append('media', f);
+    }
+  }
+
   try {
     await api('/api/posts', { method: 'POST', body: fd });
     $('#post-content').value = '';
@@ -313,6 +326,32 @@ $('#post-submit').addEventListener('click', async () => {
     alert(err.message);
   }
 });
+
+function compressImage(file, maxWidth = 1280, quality = 0.75) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const canvas = document.createElement('canvas');
+      let { width, height } = img;
+      if (width > maxWidth) {
+        height = Math.round(height * (maxWidth / width));
+        width = maxWidth;
+      }
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob((blob) => {
+        const name = file.name.replace(/\.\w+$/, '.jpg');
+        resolve(new File([blob], name, { type: 'image/jpeg' }));
+      }, 'image/jpeg', quality);
+    };
+    img.onerror = () => resolve(file);
+    img.src = url;
+  });
+}
 
 // --- Comments ---
 function toggleComments(postEl, postId) {
@@ -489,13 +528,41 @@ async function registerPush() {
     PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
       const data = action.notification.data || {};
       if (data.postId) {
-        const el = document.querySelector(`[data-post-id="${data.postId}"]`);
-        if (el) el.scrollIntoView({ behavior: 'smooth' });
+        highlightPost(data.postId);
       }
     });
   } catch (err) {
     console.error('registerPush error', err);
   }
+}
+
+function openLightbox(url) {
+  let lb = document.getElementById('lightbox');
+  if (!lb) {
+    lb = document.createElement('div');
+    lb.id = 'lightbox';
+    lb.innerHTML = '<img><span class="lb-close">&times;</span>';
+    lb.addEventListener('click', () => lb.classList.remove('open'));
+    document.body.appendChild(lb);
+  }
+  lb.querySelector('img').src = url;
+  lb.classList.add('open');
+}
+
+function highlightPost(postId) {
+  // Try a few times in case the feed is still loading
+  let attempts = 0;
+  const tryHighlight = () => {
+    const el = document.querySelector(`[data-post-id="${postId}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('highlight-glow');
+      setTimeout(() => el.classList.remove('highlight-glow'), 4000);
+      return;
+    }
+    if (attempts++ < 10) setTimeout(tryHighlight, 300);
+  };
+  tryHighlight();
 }
 
 // Start

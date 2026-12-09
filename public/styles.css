@@ -329,7 +329,38 @@ nav button:hover { background: var(--card); border-color: var(--amber); }
   margin: 12px 0;
   color: var(--text);
 }
-.load-more:hover { border-color: var(--amber); }
+.highlight-glow {
+  animation: glowPulse 1.2s ease-in-out 3;
+  box-shadow: 0 0 0 3px var(--amber), 0 0 20px rgba(251, 191, 36, 0.6);
+}
+@keyframes glowPulse {
+  0%, 100% { box-shadow: 0 0 0 3px var(--amber), 0 0 20px rgba(251, 191, 36, 0.6); }
+  50% { box-shadow: 0 0 0 6px var(--amber), 0 0 30px rgba(251, 191, 36, 0.9); }
+}
+.clickable-img { cursor: pointer; }
+#lightbox {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.92);
+  z-index: 9999;
+  align-items: center;
+  justify-content: center;
+}
+#lightbox.open { display: flex; }
+#lightbox img {
+  max-width: 95vw;
+  max-height: 95vh;
+  object-fit: contain;
+}
+.lb-close {
+  position: absolute;
+  top: 16px;
+  right: 24px;
+  color: #fff;
+  font-size: 2.5rem;
+  cursor: pointer;
+}
 
 /* Mobile */
 @media (max-width: 640px) {

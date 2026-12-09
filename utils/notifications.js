@@ -47,7 +47,12 @@ async function sendToAll(title, body, data = {}) {
     const message = {
       notification: { title, body },
       data: { ...data, click_action: 'FLUTTER_NOTIFICATION_CLICK' },
-      tokens
+      tokens,
+      android: data.imageUrl ? {
+        notification: {
+          imageUrl: data.imageUrl
+        }
+      } : undefined
     };
 
     const response = await admin.messaging().sendEachForMulticast(message);
@@ -73,12 +78,31 @@ async function sendToAll(title, body, data = {}) {
 
 async function notifyNewPost(post) {
   const title = `New ${post.category} alert`;
-  const body = post.content ? post.content.slice(0, 120) : 'New post in Milledgeville Connect';
-  await sendToAll(title, body, {
+  let body = 'New post in Milledgeville Connect';
+  if (post.content) {
+    const clean = post.content.replace(/\s+/g, ' ').trim();
+    body = clean.length > 60 ? clean.slice(0, 57) + '... See more' : clean + ' See more';
+  }
+
+  const data = {
     type: 'post',
     postId: String(post.id || post._id),
-    category: post.category
-  });
+    category: post.category || 'general'
+  };
+
+  // Include first image if present (must be absolute public HTTPS URL for FCM)
+  if (post.media && post.media.length && post.media[0].type === 'image' && post.media[0].url) {
+    let img = post.media[0].url;
+    if (img.startsWith('/')) {
+      const base = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+      img = base + img;
+    }
+    if (img.startsWith('https://')) {
+      data.imageUrl = img;
+    }
+  }
+
+  await sendToAll(title, body, data);
 }
 
 module.exports = { initFirebase, sendToAll, notifyNewPost };

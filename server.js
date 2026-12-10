@@ -60,6 +60,30 @@ app.use((err, req, res, next) => {
 const { initFirebase } = require('./utils/notifications');
 initFirebase();
 
+// Auto-archive stale alerts (roadblock/traffic/accident/hazard after 6 hours, skip permanent and general)
+const Post = require('./models/Post');
+const ARCHIVE_HOURS = 6;
+setInterval(async () => {
+  try {
+    const cutoff = new Date(Date.now() - ARCHIVE_HOURS * 60 * 60 * 1000);
+    const result = await Post.updateMany(
+      {
+        archived: false,
+        permanent: false,
+        category: { $in: ['roadblock', 'traffic', 'accident', 'hazard'] },
+        $or: [
+          { confirmedAt: { $lt: cutoff } },
+          { confirmedAt: null, createdAt: { $lt: cutoff } }
+        ]
+      },
+      { $set: { archived: true, archivedAt: new Date() } }
+    );
+    if (result.modifiedCount) console.log(`[ARCHIVE] Archived ${result.modifiedCount} stale alerts`);
+  } catch (err) {
+    console.error('[ARCHIVE] Error:', err.message);
+  }
+}, 15 * 60 * 1000); // every 15 minutes
+
 const PORT = process.env.PORT || 3000;
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => server.listen(PORT, () => console.log(`MC feed listening on ${PORT}`)))

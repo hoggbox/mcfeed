@@ -22,14 +22,14 @@ const canModify = (user, doc) => user.role === 'admin' || String(doc.author) ===
 
 router.get('/', asyncHandler(async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 50);
-  const q = { archived: false };
+  const q = { archived: false, hidden: false };
   if (req.query.before) {
     const d = new Date(req.query.before);
     if (isNaN(d)) throw new HttpError(400, 'Invalid "before" date');
     q.createdAt = { $lt: d };
   }
   if (req.query.category && CATEGORIES.includes(req.query.category)) q.category = req.query.category;
-  const posts = await Post.find(q).sort({ createdAt: -1 }).limit(limit + 1).lean();
+  const posts = await Post.find(q).sort({ pinned: -1, createdAt: -1 }).limit(limit + 1).lean();
   const hasMore = posts.length > limit;
   const page = posts.slice(0, limit).map((p) => shapePost(p, req.user.id));
   res.json({ posts: page, hasMore, next: hasMore ? page[page.length - 1].createdAt : null });
@@ -61,8 +61,8 @@ router.post('/', writeLimiter, upload.array('media', 4), asyncHandler(async (req
     });
     const shaped = shapePost(post, null);
     req.app.get('io').emit('post:new', shaped);
-    // Fire-and-forget push notification to all devices
-    notifyNewPost(shaped).catch(() => {});
+    console.log('[POST] New post created, triggering FCM notify');
+    notifyNewPost(shaped).catch(err => console.error('[POST] notifyNewPost failed:', err.message));
     res.status(201).json({ post: shapePost(post, req.user.id) });
   } catch (e) {
     await Promise.all(uploaded.map((m) => deleteFile(m.fileId)));
@@ -102,6 +102,59 @@ router.post('/:id/react', asyncHandler(async (req, res) => {
   const reactions = await toggle(Post, id, req.user.id, String(req.body.type || 'like'));
   req.app.get('io').emit('post:reactions', { id, reactions: summarize(reactions, null) });
   res.json({ reactions: summarize(reactions, req.user.id) });
+}));
+
+// Still there? - refresh confirmation
+router.post('/:id/confirm', asyncHandler(async (req, res) => {
+  const post = await Post.findById(requireId(req.params.id));
+  if (!post) throw new HttpError(404, 'Post not found');
+  if (post.archived || post.cleared) throw new HttpError(400, 'Alert is no longer active');
+  post.confirmedAt = new Date();
+  await post.save();
+  const shaped = shapePost(post, null);
+  req.app.get('io').emit('post:update', shaped);
+  res.json({ post: shapePost(post, req.user.id) });
+}));
+
+// Cleared
+router.post('/:id/clear', asyncHandler(async (req, res) => {
+  const post = await Post.findById(requireId(req.params.id));
+  if (!post) throw new HttpError(404, 'Post not found');
+  if (!canModify(req.user, post) && req.user.role !== 'admin') throw new HttpError(403, 'Not allowed');
+  post.cleared = true;
+  post.archived = true;
+  post.archivedAt = new Date();
+  await post.save();
+  req.app.get('io').emit('post:delete', { id: String(post._id) });
+  res.json({ ok: true });
+}));
+
+// Report
+router.post('/:id/report', asyncHandler(async (req, res) => {
+  const post = await Post.findById(requireId(req.params.id));
+  if (!post) throw new HttpError(404, 'Post not found');
+  if (post.reports.some(r => String(r.user) === req.user.id)) {
+    return res.json({ ok: true, already: true });
+  }
+  post.reports.push({ user: req.user.id });
+  if (post.reports.length >= 3 && !post.hidden) {
+    post.hidden = true;
+    console.log(`[REPORT] Post ${post._id} auto-hidden after ${post.reports.length} reports`);
+  }
+  await post.save();
+  if (post.hidden) req.app.get('io').emit('post:delete', { id: String(post._id) });
+  res.json({ ok: true, hidden: post.hidden });
+}));
+
+// Admin: pin
+router.post('/:id/pin', asyncHandler(async (req, res) => {
+  if (req.user.role !== 'admin') throw new HttpError(403, 'Admins only');
+  const post = await Post.findById(requireId(req.params.id));
+  if (!post) throw new HttpError(404, 'Post not found');
+  post.pinned = !post.pinned;
+  await post.save();
+  req.app.get('io').emit('post:update', shapePost(post, null));
+  res.json({ post: shapePost(post, req.user.id) });
 }));
 
 module.exports = router;

@@ -25,9 +25,13 @@ const postSchema = new mongoose.Schema({
   edited: { type: Boolean, default: false },
   // Fields reserved for the archive / admin / relay steps coming next
   pinned: { type: Boolean, default: false },
-  permanent: { type: Boolean, default: false },   // admin posts: never auto-archived
+  permanent: { type: Boolean, default: false },
   archived: { type: Boolean, default: false },
   archivedAt: Date,
+  confirmedAt: Date,
+  cleared: { type: Boolean, default: false },
+  reports: [{ user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, default: Date.now } }],
+  hidden: { type: Boolean, default: false },
   source: { type: String, enum: ['user', 'relay'], default: 'user' },
   externalId: { type: String, index: { unique: true, sparse: true } }
 }, { timestamps: true });

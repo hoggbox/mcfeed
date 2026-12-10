@@ -70,4 +70,24 @@ router.post('/device', auth, asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Notification preferences
+router.put('/preferences', auth, asyncHandler(async (req, res) => {
+  const allowed = ['roadblock', 'traffic', 'accident', 'hazard', 'general'];
+  const muted = Array.isArray(req.body.mutedCategories)
+    ? req.body.mutedCategories.filter(c => allowed.includes(c))
+    : [];
+  await User.updateOne({ _id: req.user.id }, { $set: { mutedCategories: muted } });
+  res.json({ ok: true, mutedCategories: muted });
+}));
+
+// Admin: ban / unban
+router.post('/users/:id/ban', auth, asyncHandler(async (req, res) => {
+  if (req.user.role !== 'admin') throw new HttpError(403, 'Admins only');
+  const target = await User.findById(req.params.id);
+  if (!target) throw new HttpError(404, 'User not found');
+  target.banned = !target.banned;
+  await target.save();
+  res.json({ ok: true, banned: target.banned });
+}));
+
 module.exports = router;

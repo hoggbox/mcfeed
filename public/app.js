@@ -119,6 +119,10 @@ function connectSocket() {
   socket.on('post:new', (post) => {
     if (currentCategory && post.category !== currentCategory) return;
     if ($(`[data-post-id="${post.id}"]`)) return;
+    if (window.scrollY > 200) {
+      newPostCount++;
+      showNewPostsPill();
+    }
     $('#feed').prepend(renderPost(post));
   });
   socket.on('post:update', (post) => updatePost(post));
@@ -204,19 +208,26 @@ function renderPost(p) {
   const reactionBtns = ['like','love','haha','wow','sad','angry'].map(t =>
     `<span data-type="${t}" class="${reactions.mine === t ? 'mine' : ''}">${emoji(t)} ${reactions.counts[t] || 0}</span>`
   ).join('');
-  const deleteBtn = canModify(p.author.id) ? `<div class="post-menu"><button class="delete-post" title="Delete post"><i class="fas fa-trash"></i></button></div>` : '';
+  const deleteBtn = canModify(p.author.id) ? `<button class="delete-post icon-btn" title="Delete"><i class="fas fa-trash"></i></button>` : '';
+  const editBtn = canModify(p.author.id) ? `<button class="edit-post icon-btn" title="Edit"><i class="fas fa-pen"></i></button>` : '';
+  const pinBtn = user && user.role === 'admin' ? `<button class="pin-post icon-btn" title="${p.pinned ? 'Unpin' : 'Pin'}"><i class="fas fa-thumbtack"></i></button>` : '';
+  const mapsLink = p.location ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.location + ', Milledgeville, GA')}" target="_blank" rel="noopener" class="maps-link">🗺️ Maps</a>` : '';
+  const confirmed = p.confirmedAt ? `<span class="confirmed">confirmed ${timeAgo(p.confirmedAt)}</span>` : '';
+  const alertActions = ['roadblock','traffic','accident','hazard'].includes(p.category) && !p.cleared
+    ? `<button class="confirm-btn">Still there?</button><button class="clear-btn">Cleared</button>` : '';
   div.innerHTML = `
-    ${deleteBtn}
+    <div class="post-menu">${editBtn}${deleteBtn}${pinBtn}</div>
     <div class="post-header">
       <div class="post-author-info">
         <div class="avatar">${(p.author.username || '?')[0].toUpperCase()}</div>
         <div>
-          <div class="post-author">${escape(p.author.username)} ${p.author.role === 'admin' ? '<span style="color:var(--accent);font-size:0.8rem">✓</span>' : ''}</div>
+          <div class="post-author">${escape(p.author.username)} ${p.author.role === 'admin' ? '<span style="color:var(--accent);font-size:0.8rem">✓</span>' : ''} ${p.pinned ? '📌' : ''}</div>
           <div class="post-meta">
             <span class="category-badge ${p.category}">${p.category}</span>
             ${p.location ? `<span>📍 ${escape(p.location)}</span>` : ''}
             <span>${timeAgo(p.createdAt)}</span>
             ${p.edited ? '<span>edited</span>' : ''}
+            ${confirmed}
           </div>
         </div>
       </div>
@@ -229,11 +240,18 @@ function renderPost(p) {
         <i class="far fa-comment"></i> ${p.commentCount || 0} comments
       </div>
     </div>
+    <div class="alert-actions">${alertActions} ${mapsLink} <button class="share-btn">Share</button> <button class="report-btn">Report</button></div>
     <div class="comments-section hidden"></div>
   `;
   div.querySelectorAll('.reactions span').forEach(s => s.addEventListener('click', () => react(p.id, s.dataset.type)));
   div.querySelector('.comments-toggle').addEventListener('click', () => toggleComments(div, p.id));
   div.querySelector('.delete-post')?.addEventListener('click', () => deletePost(p.id));
+  div.querySelector('.edit-post')?.addEventListener('click', () => editPost(div, p));
+  div.querySelector('.pin-post')?.addEventListener('click', () => pinPost(p.id));
+  div.querySelector('.confirm-btn')?.addEventListener('click', () => confirmPost(p.id));
+  div.querySelector('.clear-btn')?.addEventListener('click', () => clearPost(p.id));
+  div.querySelector('.report-btn')?.addEventListener('click', () => reportPost(p.id));
+  div.querySelector('.share-btn')?.addEventListener('click', () => sharePost(p));
   div.querySelectorAll('.clickable-img').forEach(img => {
     img.addEventListener('click', () => openLightbox(img.dataset.full));
   });
@@ -273,6 +291,90 @@ async function deletePost(id) {
   } catch (err) {
     alert(err.message);
   }
+}
+
+async function editPost(div, p) {
+  const contentEl = div.querySelector('.post-content');
+  const current = p.content || '';
+  const input = document.createElement('textarea');
+  input.value = current;
+  input.className = 'edit-input';
+  contentEl.replaceWith(input);
+  const save = document.createElement('button');
+  save.textContent = 'Save';
+  save.className = 'save-edit';
+  input.after(save);
+  save.onclick = async () => {
+    try {
+      const data = await api(`/api/posts/${p.id}`, { method: 'PUT', body: JSON.stringify({ content: input.value }) });
+      div.replaceWith(renderPost(data.post));
+    } catch (err) { alert(err.message); }
+  };
+}
+
+async function confirmPost(id) {
+  try {
+    const data = await api(`/api/posts/${id}/confirm`, { method: 'POST' });
+    updatePost(data.post);
+  } catch (err) { alert(err.message); }
+}
+
+async function clearPost(id) {
+  if (!confirm('Mark this alert as cleared?')) return;
+  try {
+    await api(`/api/posts/${id}/clear`, { method: 'POST' });
+    $(`[data-post-id="${id}"]`)?.remove();
+  } catch (err) { alert(err.message); }
+}
+
+async function reportPost(id) {
+  if (!confirm('Report this post?')) return;
+  try {
+    const data = await api(`/api/posts/${id}/report`, { method: 'POST' });
+    alert(data.hidden ? 'Post reported and hidden for review' : 'Report submitted');
+    if (data.hidden) $(`[data-post-id="${id}"]`)?.remove();
+  } catch (err) { alert(err.message); }
+}
+
+async function pinPost(id) {
+  try {
+    const data = await api(`/api/posts/${id}/pin`, { method: 'POST' });
+    updatePost(data.post);
+  } catch (err) { alert(err.message); }
+}
+
+async function sharePost(p) {
+  const text = `${p.category.toUpperCase()}: ${(p.content || '').slice(0, 100)}`;
+  const url = `${API}/?post=${p.id}`;
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share) {
+    try {
+      await window.Capacitor.Plugins.Share.share({ title: 'MC Feed Alert', text, url, dialogTitle: 'Share alert' });
+      return;
+    } catch {}
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: 'MC Feed Alert', text, url }); return; } catch {}
+  }
+  await navigator.clipboard.writeText(`${text}\n${url}`);
+  alert('Link copied');
+}
+
+// New posts pill
+let newPostCount = 0;
+function showNewPostsPill() {
+  let pill = document.getElementById('new-posts-pill');
+  if (!pill) {
+    pill = document.createElement('button');
+    pill.id = 'new-posts-pill';
+    pill.onclick = () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      pill.remove();
+      newPostCount = 0;
+    };
+    document.body.appendChild(pill);
+  }
+  pill.textContent = `↑ ${newPostCount} new post${newPostCount > 1 ? 's' : ''}`;
+  pill.style.display = 'block';
 }
 
 $$('.filter').forEach(f => f.addEventListener('click', () => {

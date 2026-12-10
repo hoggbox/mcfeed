@@ -16,6 +16,8 @@ function shapePost(p, userId) {
     pinned: !!o.pinned,
     permanent: !!o.permanent,
     archived: !!o.archived,
+    confirmedAt: o.confirmedAt || null,
+    cleared: !!o.cleared,
     source: o.source,
     edited: !!o.edited,
     createdAt: o.createdAt,

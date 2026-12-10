@@ -7,7 +7,8 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['user', 'admin'], default: 'user' },
   banned: { type: Boolean, default: false },
-  fcmTokens: { type: [String], default: [] }  // device tokens for push notifications
+  fcmTokens: { type: [String], default: [] },
+  mutedCategories: { type: [String], default: [] }
 }, { timestamps: true });
 
 module.exports = mongoose.model('User', userSchema);

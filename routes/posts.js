@@ -111,6 +111,7 @@ router.post('/:id/confirm', asyncHandler(async (req, res) => {
   if (post.archived || post.cleared) throw new HttpError(400, 'Alert is no longer active');
   const ALERT_CATS = ['roadblock', 'traffic', 'accident', 'hazard'];
   if (!ALERT_CATS.includes(post.category)) throw new HttpError(400, 'Not an alert post');
+  if (!post.stillThereVotes) post.stillThereVotes = [];
   if (post.stillThereVotes.some(v => String(v.user) === req.user.id)) {
     return res.json({ post: shapePost(post, req.user.id), already: true });
   }
@@ -133,11 +134,12 @@ router.post('/:id/clear', asyncHandler(async (req, res) => {
   if (!post) throw new HttpError(404, 'Post not found');
   const ALERT_CATS = ['roadblock', 'traffic', 'accident', 'hazard'];
   if (!ALERT_CATS.includes(post.category)) throw new HttpError(400, 'Not an alert post');
+  if (!post.clearedVotes) post.clearedVotes = [];
   if (post.clearedVotes.some(v => String(v.user) === req.user.id)) {
     return res.json({ ok: true, already: true });
   }
   post.clearedVotes.push({ user: req.user.id });
-  const CLEAR_THRESHOLD = 3;
+  const CLEAR_THRESHOLD = 8;
   if (post.clearedVotes.length >= CLEAR_THRESHOLD) {
     post.cleared = true;
     post.archived = true;
@@ -158,6 +160,7 @@ router.post('/:id/clear', asyncHandler(async (req, res) => {
 router.post('/:id/report', asyncHandler(async (req, res) => {
   const post = await Post.findById(requireId(req.params.id));
   if (!post) throw new HttpError(404, 'Post not found');
+  if (!post.reports) post.reports = [];
   if (post.reports.some(r => String(r.user) === req.user.id)) {
     return res.json({ ok: true, already: true });
   }

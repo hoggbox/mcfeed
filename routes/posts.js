@@ -104,29 +104,54 @@ router.post('/:id/react', asyncHandler(async (req, res) => {
   res.json({ reactions: summarize(reactions, req.user.id) });
 }));
 
-// Still there? - refresh confirmation
+// Still there? - unique users only, 3 votes extends TTL by refreshing confirmedAt
 router.post('/:id/confirm', asyncHandler(async (req, res) => {
   const post = await Post.findById(requireId(req.params.id));
   if (!post) throw new HttpError(404, 'Post not found');
   if (post.archived || post.cleared) throw new HttpError(400, 'Alert is no longer active');
-  post.confirmedAt = new Date();
+  const ALERT_CATS = ['roadblock', 'traffic', 'accident', 'hazard'];
+  if (!ALERT_CATS.includes(post.category)) throw new HttpError(400, 'Not an alert post');
+  if (post.stillThereVotes.some(v => String(v.user) === req.user.id)) {
+    return res.json({ post: shapePost(post, req.user.id), already: true });
+  }
+  post.stillThereVotes.push({ user: req.user.id });
+  const STILL_THRESHOLD = 8;
+  if (post.stillThereVotes.length >= STILL_THRESHOLD) {
+    post.confirmedAt = new Date();
+    post.stillThereVotes = []; // reset for next cycle
+    console.log(`[CONFIRM] Post ${post._id} extended by ${STILL_THRESHOLD} unique votes`);
+  }
   await post.save();
   const shaped = shapePost(post, null);
   req.app.get('io').emit('post:update', shaped);
-  res.json({ post: shapePost(post, req.user.id) });
+  res.json({ post: shapePost(post, req.user.id), votes: post.stillThereVotes.length });
 }));
 
-// Cleared
+// Cleared - unique users only, 3 votes marks cleared
 router.post('/:id/clear', asyncHandler(async (req, res) => {
   const post = await Post.findById(requireId(req.params.id));
   if (!post) throw new HttpError(404, 'Post not found');
-  if (!canModify(req.user, post) && req.user.role !== 'admin') throw new HttpError(403, 'Not allowed');
-  post.cleared = true;
-  post.archived = true;
-  post.archivedAt = new Date();
+  const ALERT_CATS = ['roadblock', 'traffic', 'accident', 'hazard'];
+  if (!ALERT_CATS.includes(post.category)) throw new HttpError(400, 'Not an alert post');
+  if (post.clearedVotes.some(v => String(v.user) === req.user.id)) {
+    return res.json({ ok: true, already: true });
+  }
+  post.clearedVotes.push({ user: req.user.id });
+  const CLEAR_THRESHOLD = 3;
+  if (post.clearedVotes.length >= CLEAR_THRESHOLD) {
+    post.cleared = true;
+    post.archived = true;
+    post.archivedAt = new Date();
+    console.log(`[CLEAR] Post ${post._id} cleared by ${CLEAR_THRESHOLD} unique votes`);
+  }
   await post.save();
-  req.app.get('io').emit('post:delete', { id: String(post._id) });
-  res.json({ ok: true });
+  if (post.cleared) {
+    req.app.get('io').emit('post:delete', { id: String(post._id) });
+    res.json({ ok: true, cleared: true });
+  } else {
+    req.app.get('io').emit('post:update', shapePost(post, null));
+    res.json({ ok: true, votes: post.clearedVotes.length });
+  }
 }));
 
 // Report

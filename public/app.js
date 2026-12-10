@@ -214,7 +214,7 @@ function renderPost(p) {
   const mapsLink = p.location ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.location + ', Milledgeville, GA')}" target="_blank" rel="noopener" class="maps-link">🗺️ Maps</a>` : '';
   const confirmed = p.confirmedAt ? `<span class="confirmed">confirmed ${timeAgo(p.confirmedAt)}</span>` : '';
   const alertActions = ['roadblock','traffic','accident','hazard'].includes(p.category) && !p.cleared
-    ? `<button class="confirm-btn">Still there?</button><button class="clear-btn">Cleared</button>` : '';
+    ? `<button class="confirm-btn">Still there? (${p.stillThereCount || 0}/8)</button><button class="clear-btn">Cleared (${p.clearedCount || 0}/8)</button>` : '';
   div.innerHTML = `
     <div class="post-menu">${editBtn}${deleteBtn}${pinBtn}</div>
     <div class="post-header">

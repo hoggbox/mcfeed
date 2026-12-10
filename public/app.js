@@ -199,6 +199,8 @@ function renderPost(p) {
   div.className = 'post card';
   div.dataset.postId = p.id;
   div.dataset.category = p.category;
+  div.dataset.myStillThere = p.myStillThere ? '1' : '0';
+  div.dataset.myCleared = p.myCleared ? '1' : '0';
   const mediaHtml = (p.media || []).map(m =>
     m.type === 'image'
       ? `<img src="${absUrl(m.url)}" alt="" class="clickable-img" data-full="${absUrl(m.url)}">`
@@ -214,7 +216,7 @@ function renderPost(p) {
   const mapsLink = p.location ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.location + ', Milledgeville, GA')}" target="_blank" rel="noopener" class="maps-link">🗺️ Maps</a>` : '';
   const confirmed = p.confirmedAt ? `<span class="confirmed">confirmed ${timeAgo(p.confirmedAt)}</span>` : '';
   const alertActions = ['roadblock','traffic','accident','hazard'].includes(p.category) && !p.cleared
-    ? `<button class="confirm-btn">Still there? (${p.stillThereCount || 0}/8)</button><button class="clear-btn">Cleared (${p.clearedCount || 0}/8)</button>` : '';
+    ? `<button class="confirm-btn${p.myStillThere ? ' voted' : ''}"${p.myStillThere ? ' disabled' : ''}>${p.myStillThere ? '✓ ' : ''}Still there? (${p.stillThereCount || 0}/8)</button><button class="clear-btn${p.myCleared ? ' voted' : ''}"${p.myCleared ? ' disabled' : ''}>${p.myCleared ? '✓ ' : ''}Cleared (${p.clearedCount || 0}/8)</button>` : '';
   div.innerHTML = `
     <div class="post-menu">${editBtn}${deleteBtn}${pinBtn}</div>
     <div class="post-header">
@@ -264,7 +266,11 @@ function emoji(t) {
 
 function updatePost(p) {
   const el = $(`[data-post-id="${p.id}"]`);
-  if (el) el.replaceWith(renderPost(p));
+  if (!el) return;
+  // Socket broadcasts carry no per-user flags; keep this user's own vote state
+  if (p.myStillThere === undefined) p.myStillThere = el.dataset.myStillThere === '1';
+  if (p.myCleared === undefined) p.myCleared = el.dataset.myCleared === '1';
+  el.replaceWith(renderPost(p));
 }
 
 function updateReactions(id, reactions) {
@@ -315,15 +321,16 @@ async function editPost(div, p) {
 async function confirmPost(id) {
   try {
     const data = await api(`/api/posts/${id}/confirm`, { method: 'POST' });
-    updatePost(data.post);
+    if (data.post) updatePost(data.post);
   } catch (err) { alert(err.message); }
 }
 
 async function clearPost(id) {
   if (!confirm('Mark this alert as cleared?')) return;
   try {
-    await api(`/api/posts/${id}/clear`, { method: 'POST' });
-    $(`[data-post-id="${id}"]`)?.remove();
+    const data = await api(`/api/posts/${id}/clear`, { method: 'POST' });
+    if (data.cleared) $(`[data-post-id="${id}"]`)?.remove();
+    else if (data.post) updatePost(data.post);
   } catch (err) { alert(err.message); }
 }
 
@@ -504,6 +511,235 @@ function toggleComments(postEl, postId) {
   const section = postEl.querySelector('.comments-section');
   const toggle = postEl.querySelector('.comments-toggle');
   if (section.classList.contains('hidden')) {
+    section.classList.remove('hidden');
+    loadComments(postId, section, 'newest');
+    toggle.innerHTML = `<i class="fas fa-chevron-up"></i> Hide comments`;
+  } else {
+    section.classList.add('hidden');
+    const count = toggle.dataset.count || 0;
+    toggle.innerHTML = `<i class="far fa-comment"></i> ${count} comments`;
+  }
+}
+
+const collapsedThreads = new Set();   // top-level comment ids whose replies are hidden
+
+function reloadComments(postId) {
+  const section = $(`[data-post-id="${postId}"] .comments-section`);
+  if (section && !section.classList.contains('hidden')) loadComments(postId, section, section.dataset.sort || 'newest');
+}
+
+async function loadComments(postId, section, sort = 'newest') {
+  section.dataset.sort = sort;
+  const seq = (section._seq = (section._seq || 0) + 1);
+  section.innerHTML = '<div style="color:var(--muted);padding:8px">Loading comments...</div>';
+  try {
+    const data = await api(`/api/posts/${postId}/comments?sort=${sort}`);
+    if (section._seq !== seq) return;   // a newer reload is already in flight
+    section.innerHTML = `
+      <div class="comments-header">
+        <span style="font-weight:600">${data.total} comments</span>
+        <div class="comments-sort">
+          <select>
+            <option value="newest" ${sort==='newest'?'selected':''}>Newest</option>
+            <option value="top" ${sort==='top'?'selected':''}>Top</option>
+            <option value="oldest" ${sort==='oldest'?'selected':''}>Oldest</option>
+          </select>
+        </div>
+      </div>
+      <div class="comments-list"></div>
+      <form class="reply-form new-comment">
+        <input type="text" placeholder="Write a comment..." required>
+        <button type="submit">Post</button>
+      </form>
+    `;
+    const list = section.querySelector('.comments-list');
+    data.comments.forEach(c => list.append(renderComment(c, postId)));
+    section.querySelector('.comments-sort select').addEventListener('change', (e) => {
+      loadComments(postId, section, e.target.value);
+    });
+    section.querySelector('.new-comment').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const content = e.target.querySelector('input').value.trim();
+      if (!content) return;
+      try {
+        await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ content }) });
+        e.target.querySelector('input').value = '';
+        reloadComments(postId);
+      } catch (err) { alert(err.message); }
+    });
+  } catch (err) {
+    section.innerHTML = `<div class="error">${err.message}</div>`;
+  }
+}
+
+function renderComment(c, postId) {
+  const wrap = document.createElement('div');
+  wrap.className = 'comment';
+  const canDel = canModify(c.author.id);
+  const replyCount = (c.replies && c.replies.length) || 0;
+  const collapsed = replyCount > 0 && collapsedThreads.has(c.id);
+  const repliesLabel = (hidden) => hidden ? `View ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}` : 'Hide replies';
+  wrap.innerHTML = `
+    <div class="avatar" style="width:32px;height:32px;font-size:0.85rem">${(c.author.username||'?')[0].toUpperCase()}</div>
+    <div class="comment-body">
+      <div class="comment-author">${escape(c.author.username)}</div>
+      <div class="comment-content">${escape(c.content)}</div>
+      <div class="comment-meta">
+        <span>${timeAgo(c.createdAt)}</span>
+        ${canDel ? '<span class="delete-comment">Delete</span>' : ''}
+        <span class="reply-btn">Reply</span>
+        ${replyCount ? `<span class="toggle-replies">${repliesLabel(collapsed)}</span>` : ''}
+      </div>
+      ${replyCount ? `<div class="comment-replies ${collapsed ? 'hidden' : ''}"></div>` : ''}
+    </div>
+  `;
+  if (c.replies?.length) {
+    const repliesEl = wrap.querySelector('.comment-replies');
+    c.replies.forEach(r => repliesEl.append(renderComment(r, postId)));
+  }
+  wrap.querySelector('.toggle-replies')?.addEventListener('click', (e) => {
+    const box = wrap.querySelector('.comment-replies');
+    const nowHidden = box.classList.toggle('hidden');
+    if (nowHidden) collapsedThreads.add(c.id); else collapsedThreads.delete(c.id);
+    e.target.textContent = repliesLabel(nowHidden);
+  });
+  wrap.querySelector('.delete-comment')?.addEventListener('click', () => deleteComment(c.id, postId));
+  wrap.querySelector('.reply-btn')?.addEventListener('click', () => {
+    const form = document.createElement('form');
+    form.className = 'reply-form';
+    form.innerHTML = `<input type="text" placeholder="Reply to ${escape(c.author.username)}..." required><button type="submit">Reply</button>`;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const content = form.querySelector('input').value.trim();
+      if (!content) return;
+      try {
+        await api(`/api/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ content, parent: c.id }) });
+        form.remove();
+        collapsedThreads.delete(c.id);            // make sure the new reply is visible
+        if (c.parent) collapsedThreads.delete(c.parent);
+        reloadComments(postId);
+      } catch (err) { alert(err.message); }
+    });
+    wrap.querySelector('.comment-body').append(form);
+    form.querySelector('input').focus();
+  });
+  return wrap;
+}
+
+async function deleteComment(id, postId) {
+  if (!confirm('Delete this comment?')) return;
+  try {
+    await api(`/api/comments/${id}`, { method: 'DELETE' });
+    reloadComments(postId);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// --- Helpers ---
+function escape(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+}
+function timeAgo(date) {
+  const s = Math.floor((Date.now() - new Date(date)) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s/60) + 'm';
+  if (s < 86400) return Math.floor(s/3600) + 'h';
+  if (s < 604800) return Math.floor(s/86400) + 'd';
+  return new Date(date).toLocaleDateString();
+}
+
+// --- Push Notifications ---
+let pushListenersAdded = false;
+async function registerPush() {
+  console.log('registerPush called, has token:', !!token, 'Capacitor:', !!window.Capacitor);
+  if (!token) return;
+  if (!window.Capacitor || !window.Capacitor.Plugins || !window.Capacitor.Plugins.PushNotifications) {
+    console.log('PushNotifications plugin not available');
+    return;
+  }
+  try {
+    const PushNotifications = window.Capacitor.Plugins.PushNotifications;
+
+    let perm = await PushNotifications.checkPermissions();
+    console.log('Permission status:', perm);
+    if (perm.receive !== 'granted') {
+      perm = await PushNotifications.requestPermissions();
+      console.log('Permission after request:', perm);
+    }
+    if (perm.receive !== 'granted') {
+      console.log('Notification permission denied');
+      return;
+    }
+
+    if (!pushListenersAdded) {
+      pushListenersAdded = true;
+
+      PushNotifications.addListener('registration', async (tokenObj) => {
+        console.log('Got FCM token:', tokenObj.value);
+        try {
+          await api('/api/auth/device', {
+            method: 'POST',
+            body: JSON.stringify({ token: tokenObj.value })
+          });
+          console.log('Device token saved to server');
+        } catch (e) {
+          console.error('Failed to save token', e);
+        }
+      });
+
+      PushNotifications.addListener('registrationError', (err) => {
+        console.error('Registration error', err);
+      });
+
+      PushNotifications.addListener('pushNotificationReceived', (notification) => {
+        console.log('Notification received', notification);
+        syncNewPosts();   // app is open: make sure the new post is in the feed
+      });
+
+      PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+        const data = (action.notification && action.notification.data) || {};
+        if (data.postId) openPostFromNotification(data.postId);
+      });
+    }
+
+    await PushNotifications.register();
+  } catch (err) {
+    console.error('registerPush error', err);
+  }
+}
+
+function openLightbox(url) {
+  let lb = document.getElementById('lightbox');
+  if (!lb) {
+    lb = document.createElement('div');
+    lb.id = 'lightbox';
+    lb.innerHTML = '<img><span class="lb-close">&times;</span>';
+    lb.addEventListener('click', () => lb.classList.remove('open'));
+    document.body.appendChild(lb);
+  }
+  lb.querySelector('img').src = url;
+  lb.classList.add('open');
+}
+
+function highlightPost(postId) {
+  // Try a few times in case the feed is still loading
+  let attempts = 0;
+  const tryHighlight = () => {
+    const el = document.querySelector(`[data-post-id="${postId}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('highlight-glow');
+      setTimeout(() => el.classList.remove('highlight-glow'), 4000);
+      return;
+    }
+    if (attempts++ < 10) setTimeout(tryHighlight, 300);
+  };
+  tryHighlight();
+}
+
+// Start
+checkAuth();  if (section.classList.contains('hidden')) {
     section.classList.remove('hidden');
     loadComments(postId, section, 'newest');
     toggle.innerHTML = `<i class="fas fa-chevron-up"></i> Hide comments`;

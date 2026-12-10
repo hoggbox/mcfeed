@@ -380,6 +380,7 @@ nav button:hover { background: var(--card); border-color: var(--amber); }
 .alert-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 0.85rem; }
 .alert-actions button, .maps-link { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 4px 10px; border-radius: 6px; cursor: pointer; text-decoration: none; }
 .alert-actions button:hover, .maps-link:hover { border-color: var(--amber); }
+.alert-actions button.voted, .alert-actions button:disabled { opacity: 0.6; cursor: default; border-color: var(--amber); }
 .confirmed { color: var(--amber); font-size: 0.8rem; }
 .post-menu { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
 .icon-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 4px; }

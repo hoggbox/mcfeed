@@ -12,6 +12,11 @@ const mediaSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const voteSchema = new mongoose.Schema(
+  { user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, at: { type: Date, default: Date.now } },
+  { _id: false }
+);
+
 const postSchema = new mongoose.Schema({
   author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   authorName: { type: String, required: true },
@@ -30,6 +35,8 @@ const postSchema = new mongoose.Schema({
   archivedAt: Date,
   confirmedAt: Date,
   cleared: { type: Boolean, default: false },
+  stillThereVotes: { type: [voteSchema], default: [] },
+  clearedVotes: { type: [voteSchema], default: [] },
   reports: [{ user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: { type: Date, default: Date.now } }],
   hidden: { type: Boolean, default: false },
   source: { type: String, enum: ['user', 'relay'], default: 'user' },

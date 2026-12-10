@@ -11,6 +11,7 @@ const commentSchema = new mongoose.Schema({
   parent: { type: mongoose.Schema.Types.ObjectId, ref: 'Comment', default: null },
   author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   authorName: { type: String, required: true },
+  authorAvatar: { type: mongoose.Schema.Types.ObjectId, default: null },
   authorRole: { type: String, enum: ['user', 'admin'], default: 'user' },
   content: { type: String, required: true, maxlength: 1000 },
   reactions: { type: [reactionSchema], default: [] },

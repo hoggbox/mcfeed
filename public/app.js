@@ -25,9 +25,13 @@ function showAuth(show) {
   if (!show && user) {
     $('#nav').innerHTML = `
       <span style="font-weight:600">${escape(user.username)}</span>
+      <button id="profile">Profile</button>
+      ${user.isOwner ? '<button id="admin">Admin</button>' : ''}
       <button id="logout">Log out</button>
     `;
-    $('#user-avatar').textContent = user.username[0].toUpperCase();
+    $('#user-avatar').innerHTML = avatarHtml(user, 'border:0;width:100%;height:100%');
+    $('#profile').onclick = () => openProfile();
+    if (user.isOwner) $('#admin').onclick = () => openAdmin();
     $('#logout')?.addEventListener('click', logout);
   } else {
     $('#nav').innerHTML = '';
@@ -53,6 +57,9 @@ function logout() {
   token = null;
   user = null;
   localStorage.removeItem('token');
+  $('#panel').classList.add('hidden');
+  $('#panel').innerHTML = '';
+  $('#feed').innerHTML = '';
   if (socket) socket.disconnect();
   showAuth(true);
 }
@@ -221,7 +228,7 @@ function renderPost(p) {
     <div class="post-menu">${editBtn}${deleteBtn}${pinBtn}</div>
     <div class="post-header">
       <div class="post-author-info">
-        <div class="avatar">${(p.author.username || '?')[0].toUpperCase()}</div>
+        ${avatarHtml(p.author)}
         <div>
           <div class="post-author">${escape(p.author.username)} ${p.author.role === 'admin' ? '<span style="color:var(--accent);font-size:0.8rem">✓</span>' : ''} ${p.pinned ? '📌' : ''}</div>
           <div class="post-meta">
@@ -580,7 +587,7 @@ function renderComment(c, postId) {
   const collapsed = replyCount > 0 && collapsedThreads.has(c.id);
   const repliesLabel = (hidden) => hidden ? `View ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}` : 'Hide replies';
   wrap.innerHTML = `
-    <div class="avatar" style="width:32px;height:32px;font-size:0.85rem">${(c.author.username||'?')[0].toUpperCase()}</div>
+    ${avatarHtml(c.author, 'width:32px;height:32px;font-size:0.85rem')}
     <div class="comment-body">
       <div class="comment-author">${escape(c.author.username)}</div>
       <div class="comment-content">${escape(c.content)}</div>
@@ -637,6 +644,11 @@ async function deleteComment(id, postId) {
 }
 
 // --- Helpers ---
+function avatarHtml(a, style = '') {
+  return a.avatar
+    ? `<img class="avatar" style="${style}" src="${escape(absUrl(a.avatar))}" alt="">`
+    : `<div class="avatar" style="${style}">${escape((a.username || '?')[0].toUpperCase())}</div>`;
+}
 function escape(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
 }

@@ -7,6 +7,11 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['user', 'admin'], default: 'user' },
   banned: { type: Boolean, default: false },
+  realName: { type: String, default: '' },
+  nickname: { type: String, default: '' },
+  postAs: { type: String, enum: ['username', 'nickname', 'realName'], default: 'username' },
+  avatarId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  tokenVersion: { type: Number, default: 0 },
   fcmTokens: { type: [String], default: [] },
   mutedCategories: { type: [String], default: [] }
 }, { timestamps: true });

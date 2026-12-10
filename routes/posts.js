@@ -57,7 +57,7 @@ router.post('/', writeLimiter, upload.array('media', 4), asyncHandler(async (req
     }
     const isAdmin = req.user.role === 'admin';
     const post = await Post.create({
-      author: req.user.id, authorName: req.user.username, authorRole: req.user.role,
+      author: req.user.id, authorName: req.user.name, authorAvatar: req.user.avatarId, authorRole: req.user.role,
       content, category, location, media: uploaded, permanent: isAdmin
     });
     const shaped = shapePost(post, null);

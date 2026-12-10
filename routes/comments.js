@@ -47,7 +47,7 @@ router.post('/posts/:id/comments', writeLimiter, asyncHandler(async (req, res) =
     parent = p.parent || p._id;   // replies to replies attach to the top-level comment
   }
   const comment = await Comment.create({
-    post: postId, parent, author: req.user.id, authorName: req.user.username,
+    post: postId, parent, author: req.user.id, authorName: req.user.name, authorAvatar: req.user.avatarId,
     authorRole: req.user.role, content
   });
   const updated = await Post.findByIdAndUpdate(postId, { $inc: { commentCount: 1 } }, { new: true }).select('commentCount');

@@ -6,7 +6,7 @@ function shapePost(p, userId) {
   const o = typeof p.toObject === 'function' ? p.toObject() : p;
   return {
     id: String(o._id),
-    author: { id: String(o.author), username: o.authorName, role: o.authorRole },
+    author: { id: String(o.author), username: o.authorName, role: o.authorRole, avatar: o.authorAvatar ? mediaUrl(o.authorAvatar) : null },
     content: o.content,
     category: o.category,
     location: o.location,
@@ -35,7 +35,7 @@ function shapeComment(c, userId) {
     id: String(o._id),
     post: String(o.post),
     parent: o.parent ? String(o.parent) : null,
-    author: { id: String(o.author), username: o.authorName, role: o.authorRole },
+    author: { id: String(o.author), username: o.authorName, role: o.authorRole, avatar: o.authorAvatar ? mediaUrl(o.authorAvatar) : null },
     content: o.content,
     reactions: summarize(o.reactions, userId),
     edited: !!o.edited,

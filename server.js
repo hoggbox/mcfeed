@@ -41,6 +41,8 @@ app.use(express.static('public'));
 app.get('/health', (req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1 }));
 app.use('/media', require('./routes/media'));
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/account', require('./routes/account'));
+app.use('/api/admin', require('./routes/admin'));
 app.use('/api/posts', require('./routes/posts'));
 app.use('/api', require('./routes/comments'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
@@ -86,6 +88,7 @@ setInterval(async () => {
 
 const PORT = process.env.PORT || 3000;
 mongoose.connect(process.env.MONGODB_URI)
+  .then(() => require('./models/User').updateOne({ email: require('./utils/people').OWNER }, { role: 'admin', banned: false }))
   .then(() => server.listen(PORT, () => console.log(`MC feed listening on ${PORT}`)))
   .catch((e) => { 
     console.error('MongoDB connection failed:', e.message);

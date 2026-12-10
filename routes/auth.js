@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
 const { auth } = require('../middleware/auth');
+const { isOwner, publicUser } = require('../utils/people');
 const { HttpError, asyncHandler } = require('../utils/http');
 
 const router = express.Router();
@@ -14,8 +15,8 @@ const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-const sign = (u) => jwt.sign({ id: String(u._id) }, process.env.JWT_SECRET, { expiresIn: '30d' });
-const publicUser = (u) => ({ id: String(u._id), username: u.username, email: u.email, role: u.role });
+const sign = (u) => jwt.sign({ id: String(u._id), tv: u.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: '30d' });
+router.sign = sign;
 
 router.post('/register', limiter, asyncHandler(async (req, res) => {
   const username = String(req.body.username || '').trim();
@@ -25,7 +26,7 @@ router.post('/register', limiter, asyncHandler(async (req, res) => {
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email');
   if (password.length < 8 || password.length > 72) throw new HttpError(400, 'Password must be 8-72 characters');
 
-  const isAdmin = process.env.ADMIN_EMAIL && email === process.env.ADMIN_EMAIL.trim().toLowerCase();
+  const isAdmin = isOwner({ email });
   try {
     const user = await User.create({
       username, usernameLower: username.toLowerCase(), email,
@@ -85,6 +86,7 @@ router.post('/users/:id/ban', auth, asyncHandler(async (req, res) => {
   if (req.user.role !== 'admin') throw new HttpError(403, 'Admins only');
   const target = await User.findById(req.params.id);
   if (!target) throw new HttpError(404, 'User not found');
+  if (isOwner(target)) throw new HttpError(403, 'The owner cannot be banned');
   target.banned = !target.banned;
   await target.save();
   res.json({ ok: true, banned: target.banned });

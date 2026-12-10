@@ -20,6 +20,7 @@ const voteSchema = new mongoose.Schema(
 const postSchema = new mongoose.Schema({
   author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   authorName: { type: String, required: true },
+  authorAvatar: { type: mongoose.Schema.Types.ObjectId, default: null },
   authorRole: { type: String, enum: ['user', 'admin'], default: 'user' },
   content: { type: String, default: '', maxlength: 2000 },
   category: { type: String, enum: CATEGORIES, default: 'general' },

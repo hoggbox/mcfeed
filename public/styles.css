@@ -399,7 +399,55 @@ nav button:hover { background: var(--card); border-color: var(--amber); }
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .row button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
 .row button:hover, .row button.on { border-color: var(--amber); color: var(--amber); }
-img.avatar { object-fit: cover; }
+.comment-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+.comment-input-wrap input {
+  flex: 1;
+  padding-right: 36px;
+}
+.emoji-toggle {
+  position: absolute;
+  right: 4px;
+  background: none;
+  border: none;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+.comment-emoji-picker {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  max-height: 160px;
+  overflow-y: auto;
+  z-index: 20;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+}
+.comment-emoji-picker.hidden { display: none; }
+.comment-emoji-picker button {
+  background: none;
+  border: none;
+  font-size: 1.3rem;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+}
+.comment-emoji-picker button:hover { background: #27272a; }
+.reply-form { position: relative; display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.reply-form .comment-input-wrap { flex: 1; }
 
 /* Rich text editor */
 .rtf-toolbar {

@@ -576,7 +576,46 @@ function compressImage(file, maxWidth = 1280, quality = 0.75) {
   });
 }
 
-// --- Comments ---
+// Shared emoji picker for comments / replies
+const COMMENT_EMOJIS = ['😀','😂','😊','😍','😎','😭','😡','👍','👎','❤️','🔥','💯','🚧','🚦','⚠️','⚡','📍','✅','❌','🙏','💪','👏','👀','💬','🎉'];
+
+function attachCommentEmojiPicker(form) {
+  const input = form.querySelector('input');
+  const btn = form.querySelector('.emoji-toggle');
+  if (!input || !btn) return;
+
+  let picker = form.querySelector('.comment-emoji-picker');
+  if (!picker) {
+    picker = document.createElement('div');
+    picker.className = 'comment-emoji-picker hidden';
+    picker.innerHTML = COMMENT_EMOJIS.map(e => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
+    form.appendChild(picker);
+  }
+
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    picker.classList.toggle('hidden');
+  });
+
+  picker.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const emoji = b.dataset.emoji;
+      const start = input.selectionStart || input.value.length;
+      const end = input.selectionEnd || start;
+      input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+      input.focus();
+      input.selectionStart = input.selectionEnd = start + emoji.length;
+      picker.classList.add('hidden');
+    });
+  });
+
+  // Close picker when clicking outside
+  document.addEventListener('click', (e) => {
+    if (!form.contains(e.target)) picker.classList.add('hidden');
+  });
+}
 function toggleComments(postEl, postId) {
   const section = postEl.querySelector('.comments-section');
   const toggle = postEl.querySelector('.comments-toggle');
@@ -618,7 +657,10 @@ async function loadComments(postId, section, sort = 'newest') {
       </div>
       <div class="comments-list"></div>
       <form class="reply-form new-comment">
-        <input type="text" placeholder="Write a comment..." required>
+        <div class="comment-input-wrap">
+          <input type="text" placeholder="Write a comment..." required>
+          <button type="button" class="emoji-toggle" title="Emoji">😊</button>
+        </div>
         <button type="submit">Post</button>
       </form>
     `;
@@ -637,6 +679,7 @@ async function loadComments(postId, section, sort = 'newest') {
         reloadComments(postId);
       } catch (err) { alert(err.message); }
     });
+    attachCommentEmojiPicker(section.querySelector('.new-comment'));
   } catch (err) {
     section.innerHTML = `<div class="error">${err.message}</div>`;
   }
@@ -677,7 +720,13 @@ function renderComment(c, postId) {
   wrap.querySelector('.reply-btn')?.addEventListener('click', () => {
     const form = document.createElement('form');
     form.className = 'reply-form';
-    form.innerHTML = `<input type="text" placeholder="Reply to ${escape(c.author.username)}..." required><button type="submit">Reply</button>`;
+    form.innerHTML = `
+      <div class="comment-input-wrap">
+        <input type="text" placeholder="Reply to ${escape(c.author.username)}..." required>
+        <button type="button" class="emoji-toggle" title="Emoji">😊</button>
+      </div>
+      <button type="submit">Reply</button>
+    `;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const content = form.querySelector('input').value.trim();
@@ -692,6 +741,7 @@ function renderComment(c, postId) {
     });
     wrap.querySelector('.comment-body').append(form);
     form.querySelector('input').focus();
+    attachCommentEmojiPicker(form);
   });
   return wrap;
 }
@@ -713,13 +763,12 @@ function avatarHtml(a, style = '') {
     : `<div class="avatar" style="${style}">${escape((a.username || '?')[0].toUpperCase())}</div>`;
 }
 function escape(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({
-    '&': '&',
-    '<': '<',
-    '>': '>',
-    '"': '"',
-    "'": '&#39;'
-  }[c]));
+  return String(s || "")
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """)
+    .replace(/'/g, "&#39;");
 }
 function timeAgo(date) {
   const s = Math.floor((Date.now() - new Date(date)) / 1000);

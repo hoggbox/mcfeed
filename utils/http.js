@@ -12,35 +12,42 @@ function requireId(id, label = 'id') {
 }
 
 // Strict allowlist sanitizer for rich text (prevents XSS)
-// Allows: b, strong, i, em, u, br, p, div, span, ul, ol, li, a (href only, limited protocols)
+// Allows: b, strong, i, em, u, br, p, div, span, ul, ol, li, a (safe href only)
 function sanitizeRich(str, max = 2000) {
   if (typeof str !== 'string') return '';
-  // Remove control chars
-  let s = str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-  // Basic length limit on raw
-  if (s.length > max * 2) s = s.slice(0, max * 2);
+  try {
+    // Remove control chars
+    let s = str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+    if (s.length > max * 3) s = s.slice(0, max * 3);
 
-  // Allow only specific tags; strip everything else
-  const allowedTags = new Set(['b', 'strong', 'i', 'em', 'u', 'br', 'p', 'div', 'span', 'ul', 'ol', 'li', 'a']);
-  s = s.replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g, (match, tag) => {
-    const t = tag.toLowerCase();
-    if (!allowedTags.has(t)) return '';
-    if (t === 'a') {
-      // Only allow safe href
-      const hrefMatch = match.match(/href\s*=\s*["']([^"']+)["']/i);
-      if (!hrefMatch) return match.startsWith('</') ? '</a>' : '<a>';
-      let href = hrefMatch[1].trim();
-      if (!/^(https?:\/\/|mailto:)/i.test(href)) return '';
-      // Force safe attributes
-      return match.startsWith('</') ? '</a>' : `<a href="${href.replace(/"/g, '"')}" target="_blank" rel="noopener noreferrer">`;
-    }
-    // For other tags, strip all attributes
-    return match.startsWith('</') ? `</${t}>` : `<${t}>`;
-  });
+    const allowedTags = new Set(['b', 'strong', 'i', 'em', 'u', 'br', 'p', 'div', 'span', 'ul', 'ol', 'li', 'a']);
 
-  // Collapse multiple spaces/newlines a bit, trim
-  s = s.replace(/\s+/g, ' ').trim();
-  return s.slice(0, max);
+    s = s.replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/gi, (match, tag) => {
+      const t = tag.toLowerCase();
+      if (!allowedTags.has(t)) return '';
+
+      if (t === 'a') {
+        if (match.startsWith('</')) return '</a>';
+        const hrefMatch = match.match(/href\s*=\s*["']([^"']+)["']/i);
+        if (!hrefMatch) return '<a>';
+        const href = hrefMatch[1].trim();
+        if (!/^(https?:\/\/|mailto:)/i.test(href)) return '';
+        const safeHref = href.replace(/"/g, '"').replace(/'/g, '&#39;');
+        return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">`;
+      }
+
+      // Strip attributes on everything else
+      return match.startsWith('</') ? `</${t}>` : `<${t}>`;
+    });
+
+    // Normalize whitespace a bit and trim
+    s = s.replace(/\s+/g, ' ').trim();
+    return s.slice(0, max);
+  } catch (err) {
+    // Never crash the request — fall back to plain text
+    console.error('[sanitizeRich] failed, falling back to plain:', err.message);
+    return clean(str, max);
+  }
 }
 
 // Keep original clean for plain fields (usernames, locations, etc.)

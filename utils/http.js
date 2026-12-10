@@ -32,7 +32,7 @@ function sanitizeRich(str, max = 2000) {
         if (!hrefMatch) return '<a>';
         const href = hrefMatch[1].trim();
         if (!/^(https?:\/\/|mailto:)/i.test(href)) return '';
-        const safeHref = href.replace(/"/g, '"').replace(/'/g, '&#39;');
+        const safeHref = href.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
         return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">`;
       }
 

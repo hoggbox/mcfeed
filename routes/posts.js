@@ -6,7 +6,7 @@ const Post = require('../models/Post');
 const Comment = require('../models/Comment');
 const { CATEGORIES } = Post;
 const { auth } = require('../middleware/auth');
-const { HttpError, asyncHandler, requireId, clean } = require('../utils/http');
+const { HttpError, asyncHandler, requireId, clean, sanitizeRich } = require('../utils/http');
 const { validateMedia, uploadBuffer, deleteFile, MAX_VIDEO } = require('../utils/media');
 const { toggle, summarize } = require('../utils/reactions');
 const { shapePost } = require('../utils/shape');
@@ -32,8 +32,15 @@ router.get('/', asyncHandler(async (req, res) => {
   if (req.query.category && CATEGORIES.includes(req.query.category)) q.category = req.query.category;
   const posts = await Post.find(q).sort({ pinned: -1, createdAt: -1 }).limit(limit + 1).lean();
   const hasMore = posts.length > limit;
-  const page = posts.slice(0, limit).map((p) => shapePost(p, req.user.id));
-  res.json({ posts: page, hasMore, next: hasMore ? page[page.length - 1].createdAt : null });
+  const page = [];
+  for (const p of posts.slice(0, limit)) {
+    try {
+      page.push(shapePost(p, req.user.id));
+    } catch (err) {
+      console.error('[posts] failed to shape post', p._id, err.message);
+    }
+  }
+  res.json({ posts: page, hasMore, next: hasMore && page.length ? page[page.length - 1].createdAt : null });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

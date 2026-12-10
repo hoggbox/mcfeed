@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
 </head>
 <body>
   <header>
@@ -71,7 +72,14 @@
           <div class="avatar" id="user-avatar"></div>
           <span>Report an alert or update</span>
         </div>
-        <textarea id="post-content" placeholder="Report a roadblock, accident, hazard, or community update..." rows="3"></textarea>
+        <div class="rtf-toolbar">
+          <button type="button" data-cmd="bold" title="Bold"><i class="fas fa-bold"></i></button>
+          <button type="button" data-cmd="italic" title="Italic"><i class="fas fa-italic"></i></button>
+          <button type="button" data-cmd="underline" title="Underline"><i class="fas fa-underline"></i></button>
+          <button type="button" id="emoji-btn" title="Insert emoji">😊</button>
+        </div>
+        <div id="post-content" class="rtf-editor" contenteditable="true" data-placeholder="Report a roadblock, accident, hazard, or community update..."></div>
+        <div id="emoji-picker" class="emoji-picker hidden"></div>
         <div class="composer-actions">
           <div class="left">
             <select id="post-category">

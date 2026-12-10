@@ -400,3 +400,69 @@ nav button:hover { background: var(--card); border-color: var(--amber); }
 .row button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
 .row button:hover, .row button.on { border-color: var(--amber); color: var(--amber); }
 img.avatar { object-fit: cover; }
+
+/* Rich text editor */
+.rtf-toolbar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.rtf-toolbar button {
+  background: #27272a;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.rtf-toolbar button:hover, .rtf-toolbar button.active {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.rtf-editor {
+  min-height: 70px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #27272a;
+  color: var(--text);
+  font-size: 1rem;
+  outline: none;
+  overflow-y: auto;
+  max-height: 200px;
+}
+.rtf-editor:empty:before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+.emoji-picker {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  margin-top: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+  position: relative;
+  z-index: 10;
+}
+.emoji-picker button {
+  background: none;
+  border: none;
+  font-size: 1.4rem;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+}
+.emoji-picker button:hover { background: #27272a; }
+.post-content b, .post-content strong { font-weight: 700; }
+.post-content i, .post-content em { font-style: italic; }
+.post-content u { text-decoration: underline; }
+.post-content a { color: var(--amber); text-decoration: underline; }
+.post-content ul, .post-content ol { margin: 6px 0 6px 18px; padding: 0; }
+

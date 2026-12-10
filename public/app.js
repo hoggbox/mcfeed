@@ -8,6 +8,12 @@ let currentCategory = '';
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 
+const PURIFY_CONFIG = {
+  ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 'br', 'p', 'div', 'span', 'ul', 'ol', 'li', 'a'],
+  ALLOWED_ATTR: ['href', 'target', 'rel'],
+  ALLOW_DATA_ATTR: false
+};
+
 // --- Auth ---
 async function api(path, opts = {}) {
   const headers = { ...opts.headers };
@@ -241,7 +247,7 @@ function renderPost(p) {
         </div>
       </div>
     </div>
-    <div class="post-content">${escape(p.content)}</div>
+    <div class="post-content">${DOMPurify.sanitize(p.content || '', PURIFY_CONFIG)}</div>
     ${mediaHtml ? `<div class="media">${mediaHtml}</div>` : ''}
     <div class="post-actions">
       <div class="reactions">${reactionBtns}</div>
@@ -309,9 +315,10 @@ async function deletePost(id) {
 async function editPost(div, p) {
   const contentEl = div.querySelector('.post-content');
   const current = p.content || '';
-  const input = document.createElement('textarea');
-  input.value = current;
-  input.className = 'edit-input';
+  const input = document.createElement('div');
+  input.contentEditable = true;
+  input.className = 'edit-input rtf-editor';
+  input.innerHTML = DOMPurify.sanitize(current, PURIFY_CONFIG);
   contentEl.replaceWith(input);
   const save = document.createElement('button');
   save.textContent = 'Save';
@@ -319,7 +326,9 @@ async function editPost(div, p) {
   input.after(save);
   save.onclick = async () => {
     try {
-      const data = await api(`/api/posts/${p.id}`, { method: 'PUT', body: JSON.stringify({ content: input.value }) });
+      const raw = input.innerHTML.trim();
+      const clean = DOMPurify.sanitize(raw, PURIFY_CONFIG);
+      const data = await api(`/api/posts/${p.id}`, { method: 'PUT', body: JSON.stringify({ content: clean }) });
       div.replaceWith(renderPost(data.post));
     } catch (err) { alert(err.message); }
   };
@@ -444,6 +453,54 @@ async function openPostFromNotification(postId) {
 // --- Composer ---
 const mediaInput = $('#post-media');
 const preview = $('#media-preview');
+const editor = $('#post-content');
+const emojiBtn = $('#emoji-btn');
+const emojiPicker = $('#emoji-picker');
+
+// Common emojis for the picker
+const EMOJIS = ['😀','😂','😊','😍','😎','😭','😡','👍','👎','❤️','🔥','💯','🚧','🚦','⚠️','⚡','📍','🚗','🚓','🚑','✅','❌','📌','🗺️','🎉','🙏','💪','👏','👀','💬'];
+
+function populateEmojiPicker() {
+  emojiPicker.innerHTML = EMOJIS.map(e => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
+  emojiPicker.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      insertAtCursor(btn.dataset.emoji);
+      emojiPicker.classList.add('hidden');
+    });
+  });
+}
+populateEmojiPicker();
+
+function insertAtCursor(text) {
+  editor.focus();
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  range.deleteContents();
+  range.insertNode(document.createTextNode(text));
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+emojiBtn.addEventListener('click', (e) => {
+  e.preventDefault();
+  emojiPicker.classList.toggle('hidden');
+});
+
+document.addEventListener('click', (e) => {
+  if (!emojiPicker.contains(e.target) && e.target !== emojiBtn) emojiPicker.classList.add('hidden');
+});
+
+// Toolbar commands
+$$('.rtf-toolbar button[data-cmd]').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    editor.focus();
+    document.execCommand(btn.dataset.cmd, false, null);
+  });
+});
+
 mediaInput.addEventListener('change', () => {
   preview.innerHTML = '';
   [...mediaInput.files].slice(0, 4).forEach(file => {
@@ -455,8 +512,14 @@ mediaInput.addEventListener('change', () => {
   });
 });
 
+function getSanitizedContent() {
+  const raw = editor.innerHTML.trim();
+  if (!raw || raw === '<br>' || raw === '<div><br></div>') return '';
+  return DOMPurify.sanitize(raw, PURIFY_CONFIG);
+}
+
 $('#post-submit').addEventListener('click', async () => {
-  const content = $('#post-content').value.trim();
+  const content = getSanitizedContent();
   const category = $('#post-category').value;
   const location = $('#post-location').value.trim();
   const files = mediaInput.files;
@@ -478,7 +541,7 @@ $('#post-submit').addEventListener('click', async () => {
 
   try {
     await api('/api/posts', { method: 'POST', body: fd });
-    $('#post-content').value = '';
+    editor.innerHTML = '';
     $('#post-location').value = '';
     mediaInput.value = '';
     preview.innerHTML = '';
@@ -590,7 +653,7 @@ function renderComment(c, postId) {
     ${avatarHtml(c.author, 'width:32px;height:32px;font-size:0.85rem')}
     <div class="comment-body">
       <div class="comment-author">${escape(c.author.username)}</div>
-      <div class="comment-content">${escape(c.content)}</div>
+      <div class="comment-content">${DOMPurify.sanitize(c.content || '', PURIFY_CONFIG)}</div>
       <div class="comment-meta">
         <span>${timeAgo(c.createdAt)}</span>
         ${canDel ? '<span class="delete-comment">Delete</span>' : ''}
@@ -650,7 +713,13 @@ function avatarHtml(a, style = '') {
     : `<div class="avatar" style="${style}">${escape((a.username || '?')[0].toUpperCase())}</div>`;
 }
 function escape(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+  return String(s || '').replace(/[&<>"']/g, c => ({
+    '&': '&',
+    '<': '<',
+    '>': '>',
+    '"': '"',
+    "'": '&#39;'
+  }[c]));
 }
 function timeAgo(date) {
   const s = Math.floor((Date.now() - new Date(date)) / 1000);

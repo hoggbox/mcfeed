@@ -43,7 +43,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 router.post('/', writeLimiter, upload.array('media', 4), asyncHandler(async (req, res) => {
-  const content = clean(req.body.content, 2000);
+  const content = sanitizeRich(req.body.content, 2000);
   const category = CATEGORIES.includes(req.body.category) ? req.body.category : 'general';
   const location = clean(req.body.location, 120);
   const files = validateMedia(req.files);
@@ -76,7 +76,7 @@ router.put('/:id', writeLimiter, asyncHandler(async (req, res) => {
   if (!post) throw new HttpError(404, 'Post not found');
   if (!canModify(req.user, post)) throw new HttpError(403, 'Not your post');
   if (post.archived) throw new HttpError(400, 'Archived posts cannot be edited');
-  const content = req.body.content !== undefined ? clean(req.body.content, 2000) : post.content;
+  const content = req.body.content !== undefined ? sanitizeRich(req.body.content, 2000) : post.content;
   if (!content && !post.media.length) throw new HttpError(400, 'A post needs text or media');
   post.content = content;
   if (req.body.category && CATEGORIES.includes(req.body.category)) post.category = req.body.category;

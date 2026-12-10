@@ -3,7 +3,7 @@ const rateLimit = require('express-rate-limit');
 const Post = require('../models/Post');
 const Comment = require('../models/Comment');
 const { auth } = require('../middleware/auth');
-const { HttpError, asyncHandler, requireId, clean } = require('../utils/http');
+const { HttpError, asyncHandler, requireId, clean, sanitizeRich } = require('../utils/http');
 const { toggle, summarize } = require('../utils/reactions');
 const { shapeComment } = require('../utils/shape');
 
@@ -34,7 +34,7 @@ router.get('/posts/:id/comments', asyncHandler(async (req, res) => {
 
 router.post('/posts/:id/comments', writeLimiter, asyncHandler(async (req, res) => {
   const postId = requireId(req.params.id);
-  const content = clean(req.body.content, 1000);
+  const content = sanitizeRich(req.body.content, 1000);
   if (!content) throw new HttpError(400, 'Comment cannot be empty');
   const post = await Post.findById(postId).select('archived');
   if (!post) throw new HttpError(404, 'Post not found');
@@ -60,7 +60,7 @@ router.put('/comments/:id', writeLimiter, asyncHandler(async (req, res) => {
   const c = await Comment.findById(requireId(req.params.id));
   if (!c) throw new HttpError(404, 'Comment not found');
   if (!canModify(req.user, c)) throw new HttpError(403, 'Not your comment');
-  const content = clean(req.body.content, 1000);
+  const content = sanitizeRich(req.body.content, 1000);
   if (!content) throw new HttpError(400, 'Comment cannot be empty');
   c.content = content;
   c.edited = true;

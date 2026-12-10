@@ -80,8 +80,9 @@ async function notifyNewPost(post) {
   const title = `New ${post.category} alert`;
   let body = 'New post in Milledgeville Connect';
   if (post.content) {
-    const clean = post.content.replace(/\s+/g, ' ').trim();
-    body = clean.length > 60 ? clean.slice(0, 57) + '... See more' : clean + ' See more';
+    // Strip HTML tags so FCM shows plain text, not <b> etc.
+    const plain = post.content.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    body = plain.length > 60 ? plain.slice(0, 57) + '... See more' : plain + ' See more';
   }
 
   const data = {

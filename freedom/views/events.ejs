@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Manage Events - Freedom Church</title>
+  <style>
+    body { font-family: system-ui; max-width: 900px; margin: 40px auto; padding: 20px; }
+    input, textarea, button { width: 100%; padding: 10px; margin: 6px 0; border-radius: 6px; border: 1px solid #ccc; }
+    button { background: #0a3b6a; color: white; border: none; cursor: pointer; }
+    .event { border-bottom: 1px solid #eee; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <h1>Manage Events</h1>
+  <p><a href="/">← Site</a> | <a href="/admin">Admin</a> | <a href="/auth/logout">Logout</a></p>
+
+  <h2>Add Event</h2>
+  <form action="/events" method="POST">
+    <input type="text" name="title" placeholder="Event Title" required>
+    <input type="date" name="date" required>
+    <input type="text" name="time" placeholder="Time (e.g. 6:00 PM)">
+    <input type="text" name="location" placeholder="Location">
+    <textarea name="description" placeholder="Description" rows="3"></textarea>
+    <button type="submit">Add Event</button>
+  </form>
+
+  <h2>Existing Events</h2>
+  <% events.forEach(e => { %>
+    <div class="event">
+      <strong><%= e.title %></strong> — <%= new Date(e.date).toLocaleDateString() %> <%= e.time || '' %>
+      <form action="/events/delete/<%= e._id %>" method="POST" style="display:inline;">
+        <button type="submit" style="width:auto; background:#c0392b; padding:4px 8px;">Delete</button>
+      </form>
+    </div>
+  <% }) %>
+</body>
+</html>

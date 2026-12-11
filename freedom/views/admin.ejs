@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Management · Freedom Church</title>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Fraunces:wght@650&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Outfit, system-ui, sans-serif; background: #f7f3ed; margin: 0; color: #1a2332; }
+    .topbar { background: #0c2d4a; color: #fff; padding: 14px 0; }
+    .topbar .wrap { max-width: 1100px; margin: 0 auto; padding: 0 22px; display: flex; justify-content: space-between; align-items: center; }
+    .topbar a { color: #fff; text-decoration: none; font-weight: 500; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 0 22px; }
+    h1 { font-family: Fraunces, Georgia, serif; color: #0c2d4a; font-size: 2rem; margin: 28px 0 8px; }
+    .search { margin: 16px 0 24px; }
+    .search input { padding: 10px 14px; border: 1px solid #ddd; border-radius: 10px; width: 280px; font-family: inherit; }
+    .search button { padding: 10px 16px; background: #0c2d4a; color: #fff; border: none; border-radius: 10px; margin-left: 8px; cursor: pointer; }
+    table { width: 100%; background: #fff; border-radius: 12px; border-collapse: collapse; box-shadow: 0 2px 10px rgba(12,45,74,.05); }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #eee; font-size: .92rem; }
+    th { background: #f7f3ed; font-weight: 600; color: #0c2d4a; }
+    select, .btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #ddd; font-size: .85rem; cursor: pointer; }
+    .btn { background: #0c2d4a; color: #fff; border: none; }
+    .btn.danger { background: #c0392b; }
+    .btn.warn { background: #d4a017; color: #0c2d4a; }
+    .badge { padding: 2px 8px; border-radius: 10px; font-size: .75rem; font-weight: 600; }
+    .badge.admin { background: #0c2d4a; color: #fff; }
+    .badge.moderator { background: #d4a017; color: #0c2d4a; }
+    .badge.poster { background: #3a78bd; color: #fff; }
+    .badge.user { background: #eee; }
+    .badge.banned { background: #c0392b; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="topbar"><div class="wrap"><strong>Freedom Church Admin</strong><div><a href="/dashboard">Dashboard</a> · <a href="/">Site</a></div></div></div>
+  <div class="wrap">
+    <h1>User Management</h1>
+    <form class="search" action="/admin" method="GET">
+      <input type="text" name="q" placeholder="Search name or email" value="<%= q %>">
+      <button type="submit">Search</button>
+    </form>
+    <table>
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        <% users.forEach(u => { %>
+          <tr>
+            <td><%= u.name %></td>
+            <td><%= u.email %></td>
+            <td><span class="badge <%= u.role %>"><%= u.role %></span></td>
+            <td><%= u.banned ? '<span class="badge banned">Banned</span>' : 'Active' %></td>
+            <td>
+              <form action="/admin/role/<%= u._id %>" method="POST" style="display:inline">
+                <select name="role" onchange="this.form.submit()">
+                  <option value="user" <%= u.role==='user'?'selected':'' %>>user</option>
+                  <option value="poster" <%= u.role==='poster'?'selected':'' %>>poster</option>
+                  <option value="moderator" <%= u.role==='moderator'?'selected':'' %>>moderator</option>
+                  <option value="admin" <%= u.role==='admin'?'selected':'' %>>admin</option>
+                </select>
+              </form>
+              <% if (u.banned) { %>
+                <form action="/admin/unban/<%= u._id %>" method="POST" style="display:inline"><button class="btn warn">Unban</button></form>
+              <% } else if (String(u._id) !== String(user._id)) { %>
+                <form action="/admin/ban/<%= u._id %>" method="POST" style="display:inline"><button class="btn warn">Ban</button></form>
+              <% } %>
+              <% if (String(u._id) !== String(user._id)) { %>
+                <form action="/admin/delete/<%= u._id %>" method="POST" style="display:inline" onsubmit="return confirm('Delete this user?')"><button class="btn danger">Delete</button></form>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>
